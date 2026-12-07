@@ -1,0 +1,7 @@
+# Nur lokal benötigt, nicht veröffentlichen
+.claude/
+*.bat
+serve.ps1
+
+# Exportierte Bewertungen (persönliche Daten) nicht hochladen
+muenster-food-map-bewertungen-*.json
