@@ -47,7 +47,9 @@ const TYPES = {
     label: "Bar",
     color: "#7a3a9e",
     icon: "🍸",
-    criteria: ["drinks", "ambiance", "service", "price"],
+    criteria: ["drinks", "mood", "service", "price"],
+    // kleine Erklärungen, die nur bei Bars gelten
+    hints: { service: "Warten auf Einlass und Getränke" },
   },
 };
 
@@ -77,10 +79,16 @@ const CRITERIA = {
   coffee: { label: "Kaffee", best: "Bester Kaffee" },
   food: { label: "Essen", best: "Bestes Essen" },
   drinks: { label: "Getränke", best: "Beste Drinks" },
+  mood: { label: "Stimmung", best: "Beste Stimmung" },
   service: { label: "Service", best: "Bester Service" },
   ambiance: { label: "Ambiente", best: "Bestes Ambiente" },
   price: { label: "Preis", best: "Bester Preis", hint: "5★ = preiswert" },
 };
+
+// Kleine Erklärung unter einem Kriterium: erst die der Kategorie (z. B. Service bei Bars), sonst die allgemeine
+function hintFor(type, criterion) {
+  return TYPES[type]?.hints?.[criterion] || CRITERIA[criterion].hint || "";
+}
 
 // Handy-Ansicht (gleiche Grenze wie in style.css)
 const mobileQuery = window.matchMedia("(max-width: 768px)");
@@ -1000,7 +1008,8 @@ function renderRatingForm(place, rating) {
   // Startwerte: bestehende Einzelnoten, bei alten Bewertungen (nur Gesamtnote) diese übernehmen
   const scores = {};
   criteria.forEach((c) => {
-    scores[c] = rating?.scores?.[c] ?? (rating ? Math.round(rating.stars) : 0);
+    // ältere Bar-Bewertungen hatten „Ambiente“ statt „Stimmung“
+    scores[c] = rating?.scores?.[c] ?? (c === "mood" ? rating?.scores?.ambiance : undefined) ?? (rating ? Math.round(rating.stars) : 0);
   });
 
   const form = document.createElement("form");
@@ -1014,7 +1023,7 @@ function renderRatingForm(place, rating) {
           <div class="criterion-input c-${c}" data-criterion="${c}">
             <span class="criterion-text">
               <span class="criterion-label">${CRITERIA[c].label}</span>
-              ${CRITERIA[c].hint ? `<span class="criterion-hint">${CRITERIA[c].hint}</span>` : ""}
+              ${hintFor(type, c) ? `<span class="criterion-hint">${hintFor(type, c)}</span>` : ""}
             </span>
             <span class="star-input" role="radiogroup" aria-label="${CRITERIA[c].label}">
               ${[1, 2, 3, 4, 5]
