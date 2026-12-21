@@ -3254,3 +3254,140 @@ textarea {
     animation: none;
   }
 }
+
+/* ---------- Café: Kaffeebraun mit Milchschaum ---------- */
+:root {
+  --cafe: #6b3a1c;
+  /* Schaum: cremige Haube oben + ein paar kleine Bläschen */
+  --cafe-foam:
+    radial-gradient(circle at 24% 16%, rgba(255, 249, 238, 0.95) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 63% 9%, rgba(255, 249, 238, 0.9) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 80% 21%, rgba(255, 249, 238, 0.85) 0 1.3px, transparent 1.8px),
+    radial-gradient(circle at 42% 23%, rgba(255, 249, 238, 0.7) 0 1px, transparent 1.5px),
+    radial-gradient(ellipse 95% 34% at 50% 0%, rgba(243, 222, 190, 0.95) 0 55%, rgba(214, 168, 116, 0.55) 72%, transparent 88%);
+  --coffee: linear-gradient(170deg, #9c6034 0%, #6b3a1c 55%, #45220e 100%);
+  --grad-cafe: var(--cafe-foam), var(--coffee);
+}
+
+.place-icon.cafe {
+  background: var(--grad-cafe);
+  color: #fff;
+}
+
+.place-marker-cafe .pin-label { color: #5a2f14; }
+
+/* Rechtes Menü: Blick von oben in die Tasse – Latte mit Schaumkrone und Herz rechts oben */
+.detail-hero.cafe {
+  position: relative;
+  overflow: hidden;
+  background: var(--coffee);
+}
+
+.detail-hero.cafe::before {
+  content: "";
+  position: absolute;
+  top: -70px;
+  right: -60px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    /* Bläschen */
+    radial-gradient(circle at 22% 70%, #fffaf1 0 2px, transparent 2.5px),
+    radial-gradient(circle at 30% 82%, #fffaf1 0 1.5px, transparent 2px),
+    radial-gradient(circle at 70% 84%, #fffaf1 0 2px, transparent 2.5px),
+    /* Schaum mit Crema-Rand */
+    radial-gradient(circle, #f6e7cf 0 52%, #e2bf8d 60%, #b98250 66%, rgba(107, 58, 28, 0) 71%);
+  opacity: 0.9;
+  animation: foam-breathe 5s ease-in-out infinite;
+}
+
+.detail-hero.cafe > * {
+  position: relative; /* Text über dem Schaum */
+}
+
+@keyframes foam-breathe {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.04) rotate(4deg); }
+}
+
+/* ---------- Restaurant: Dunkelrot wie Rotwein ---------- */
+:root {
+  --restaurant: #7a1228;
+  /* Glanzlicht wie Licht, das sich im Weinglas spiegelt */
+  --wine-shine:
+    radial-gradient(ellipse 55% 38% at 28% 18%, rgba(255, 255, 255, 0.28), transparent 70%),
+    radial-gradient(ellipse 40% 22% at 78% 88%, rgba(255, 120, 150, 0.18), transparent 70%);
+  --wine: linear-gradient(165deg, #9e2340 0%, #6d0f24 50%, #3d0514 100%);
+  --grad-restaurant: var(--wine-shine), var(--wine);
+}
+
+.place-icon.restaurant {
+  background: var(--grad-restaurant);
+  color: #fff;
+}
+
+.place-marker-restaurant .pin-label { color: #6a0f22; }
+
+/* Rechtes Menü: Wein mit langsam wanderndem Lichtschimmer */
+.detail-hero.restaurant {
+  position: relative;
+  overflow: hidden;
+  background: var(--grad-restaurant);
+}
+
+.detail-hero.restaurant::before {
+  content: "";
+  position: absolute;
+  inset: -20% -60%;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 210, 220, 0.16) 50%, transparent 60%);
+  animation: wine-shimmer 6s ease-in-out infinite;
+}
+
+.detail-hero.restaurant > * {
+  position: relative;
+}
+
+@keyframes wine-shimmer {
+  0% { transform: translateX(-35%); }
+  60%, 100% { transform: translateX(35%); }
+}
+
+/* Café-/Restaurant-Chips: Punkt passend zum Thema */
+.chip:has(#filter-cafe:checked) .dot {
+  background: #f6e7cf;
+}
+
+.chip:has(#filter-restaurant:checked) .dot {
+  background: #ffd0da;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-hero.cafe::before,
+  .detail-hero.restaurant::before {
+    animation: none;
+  }
+}
+
+/* Latte-Art-Herz in der Mitte des Schaums */
+.detail-hero.cafe::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  width: 44px;
+  height: 40px;
+  pointer-events: none;
+  background: linear-gradient(160deg, #b67b45, #8f5a2c);
+  clip-path: path("M22 39 C 9 29, 1 21, 1 12 C 1 5, 6 1, 12 1 C 16.5 1, 20 3.5, 22 8 C 24 3.5, 27.5 1, 32 1 C 38 1, 43 5, 43 12 C 43 21, 35 29, 22 39 Z");
+  opacity: 0.9;
+  animation: foam-breathe 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-hero.cafe::after {
+    animation: none;
+  }
+}

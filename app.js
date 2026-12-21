@@ -33,19 +33,19 @@ const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 Tage
 const TYPES = {
   cafe: {
     label: "Café",
-    color: "#a8662f",
+    color: "#6b3a1c",
     icon: "☕",
     criteria: ["coffee", "ambiance", "price"],
   },
   restaurant: {
     label: "Restaurant",
-    color: "#c63f33",
+    color: "#7a1228",
     icon: "🍽️",
     criteria: ["food", "service", "ambiance", "price"],
   },
   bar: {
     label: "Bar",
-    color: "#7a3a9e",
+    color: "#1b2a5c",
     icon: "🍸",
     criteria: ["drinks", "mood", "service", "price"],
     // kleine Erklärungen, die nur bei Bars gelten
