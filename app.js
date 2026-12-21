@@ -128,6 +128,7 @@ map.on("locationerror", (event) => {
   showTemporaryError(message);
 });
 
+// OpenStreetMap-Kacheln; der ruhigere, moderne Look kommt per CSS (.leaflet-tile-pane)
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution:
@@ -273,7 +274,11 @@ function addMarker(element) {
     type,
     address: formatAddress(tags),
     editing: false,
+    logoCandidates: logoCandidates(tags),
   };
+  // Logo schon bekannt? ("" = hat keins). Ohne mögliche Quelle: gar nicht erst suchen.
+  if (place.key in logoCache.places) place.logo = logoCache.places[place.key] || null;
+  else if (place.logoCandidates.length === 0) place.logo = null;
 
   place.marker = L.marker([lat, lon], {
     icon: buildIcon(place),
@@ -287,7 +292,8 @@ function addMarker(element) {
       // Kleine Bildschirme: Popup scrollt, statt über den Rand zu ragen
       maxHeight: Math.max(260, Math.round(window.innerHeight * (isMobile() ? 0.5 : 0.7))),
       // Auf dem Handy Platz für das Panel unten lassen
-      autoPanPaddingTopLeft: [16, 16],
+      // Desktop: links Platz für die schwebende Seitenleiste lassen
+      autoPanPaddingTopLeft: [isMobile() ? 16 : 380, 16],
       // Desktop: rechts Platz für das Detail-Menü lassen
       autoPanPaddingBottomRight: [isMobile() ? 16 : 340, isMobile() ? 170 : 16],
     })
@@ -298,6 +304,7 @@ function addMarker(element) {
     })
     .addTo(layers[type]);
 
+  place.rank = rankOf(place.key);
   places.set(place.key, place);
   styleMarker(place);
 }
@@ -344,6 +351,14 @@ function formatScore(value) {
   });
 }
 
+// Farbstufe für eine Note: grün (super) bis rot (schwach)
+function scoreTier(value) {
+  if (value >= 4.5) return "tier-top";
+  if (value >= 3.5) return "tier-good";
+  if (value >= 2.5) return "tier-ok";
+  return "tier-low";
+}
+
 function average(values) {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
@@ -380,36 +395,174 @@ function shortName(name, max = 18) {
   return (lastSpace > max / 2 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.\-–]+$/, "") + "…";
 }
 
+// Logo als <img>, sonst das Standard-Symbol (Tasse / Besteck)
+function logoImg(place) {
+  return `<img src="${escapeHtml(place.logo)}" alt="" referrerpolicy="no-referrer" draggable="false">`;
+}
+
+function placeSymbol(place) {
+  return place?.logo ? logoImg(place) : ICON_SVG[place.type];
+}
+
 function buildIcon(place) {
   const rating = ratings[place.key];
   const label = place.name.startsWith("Unbenannt") ? "" : shortName(place.name);
+  // Logos etwas größer, damit man sie erkennt
+  const size = (rating ? 34 : 28) + (place.logo ? 4 : 0);
 
   return L.divIcon({
     className: `place-marker place-marker-${place.type}${rating ? " is-rated" : ""}`,
     html: `
-      <div class="pin">
-        ${ICON_SVG[place.type]}
-        ${rating ? `<span class="pin-score">${formatScore(rating.stars)}</span>` : ""}
+      <div class="pin${place.logo ? " has-logo" : ""}">
+        ${placeSymbol(place)}
+        ${rating ? `<span class="pin-score ${scoreTier(rating.stars)}">${formatScore(rating.stars)}</span>` : ""}
       </div>
       ${label ? `<div class="pin-label">${escapeHtml(label)}</div>` : ""}
     `,
-    iconSize: rating ? [34, 34] : [28, 28],
-    iconAnchor: rating ? [17, 17] : [14, 14],
-    popupAnchor: [0, rating ? -18 : -15],
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2 + 1)],
   });
 }
 
 // Icon nur austauschen, wenn sich etwas Sichtbares geändert hat
 function styleMarker(place) {
   const rating = ratings[place.key];
-  const iconKey = rating ? `rated-${rating.stars}` : "plain";
+  const iconKey = `${rating ? `rated-${rating.stars}` : "plain"}|${place.logo || ""}`;
   if (place.iconKey === iconKey) return;
 
   place.iconKey = iconKey;
   place.marker.setIcon(buildIcon(place));
+  // neues Element: Ausblendung durch das Zoom-Raster wiederherstellen
+  place.marker.getElement()?.classList.toggle("is-hidden", !!place.hidden);
   // Bewertete Orte liegen über den anderen
   place.marker.setZIndexOffset(rating ? 1000 : 0);
 }
+
+// ---------- Logos der Cafés und Restaurants ----------
+// Quelle 1: das Website-Logo (Favicon) der eigenen Homepage, über den Favicon-Dienst von Google
+// Quelle 2: das Markenlogo bei Wikidata/Wikimedia Commons (für Ketten wie Vapiano)
+// Gibt es keins (oder nur ein winziges), bleibt das Standard-Symbol.
+
+const LOGO_CACHE_KEY = "foodmap-logos-v1";
+const LOGO_CACHE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 14 Tage
+const LOGO_MIN_SIZE = 32; // kleinere Favicons sind meist Platzhalter oder unscharf
+const logoCache = readLogoCache();
+let brandsReady = Promise.resolve();
+let saveLogoTimer;
+
+function readLogoCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(LOGO_CACHE_KEY));
+    if (c && Date.now() - c.savedAt < LOGO_CACHE_MAX_AGE_MS) return c;
+  } catch {}
+  return { savedAt: Date.now(), places: {}, brands: {} };
+}
+
+function saveLogoCache() {
+  clearTimeout(saveLogoTimer);
+  saveLogoTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(LOGO_CACHE_KEY, JSON.stringify(logoCache));
+    } catch {}
+  }, 1000);
+}
+
+function websiteHost(url) {
+  if (!url) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function logoCandidates(tags) {
+  const list = [];
+  const host = websiteHost(tags.website || tags["contact:website"]);
+  if (host) list.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`);
+  if (/^Q\d+$/.test(tags["brand:wikidata"] || "")) list.push({ brand: tags["brand:wikidata"] });
+  return list;
+}
+
+// Markenlogos aller Ketten mit einer einzigen Anfrage pro 50 Marken holen
+async function fetchBrandLogos(elements) {
+  const ids = [...new Set(elements.map((e) => e.tags?.["brand:wikidata"]))].filter(
+    (id) => /^Q\d+$/.test(id || "") && !(id in logoCache.brands)
+  );
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    try {
+      const url =
+        "https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&origin=*&ids=" +
+        chunk.join("|");
+      const data = await fetch(url).then((r) => r.json());
+      for (const id of chunk) {
+        const file = data.entities?.[id]?.claims?.P154?.[0]?.mainsnak?.datavalue?.value;
+        logoCache.brands[id] = file
+          ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=128`
+          : "";
+      }
+      saveLogoCache();
+    } catch (err) {
+      console.warn("Markenlogos nicht geladen:", err);
+    }
+  }
+}
+
+// Lädt ein Bild probeweise; true, wenn es groß genug ist
+function imageOk(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.referrerPolicy = "no-referrer";
+    const timer = setTimeout(() => resolve(false), 8000);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img.naturalWidth >= LOGO_MIN_SIZE);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    img.src = url;
+  });
+}
+
+async function resolveLogo(place) {
+  place.logoPending = true;
+  let found = "";
+  for (const candidate of place.logoCandidates) {
+    let url = candidate;
+    if (typeof candidate !== "string") {
+      await brandsReady;
+      url = logoCache.brands[candidate.brand];
+    }
+    if (url && (await imageOk(url))) {
+      found = url;
+      break;
+    }
+  }
+  place.logoPending = false;
+  logoCache.places[place.key] = found;
+  saveLogoCache();
+  if (!found || places.get(place.key) !== place) return;
+
+  place.logo = found;
+  styleMarker(place);
+  if (detail.selectedKey === place.key || detail.lastKey === place.key) renderDetail();
+}
+
+// Nur Logos für Orte laden, die gerade sichtbar sind (spart Anfragen)
+function loadVisibleLogos() {
+  const bounds = map.getBounds().pad(0.2);
+  places.forEach((place) => {
+    if (place.logo !== undefined || place.logoPending || place.hidden) return;
+    if (!layers[place.type].hasLayer(place.marker)) return;
+    if (!bounds.contains(place.marker.getLatLng())) return;
+    resolveLogo(place);
+  });
+}
+map.on("moveend", loadVisibleLogos);
 
 // Namen erst ab einer gewissen Zoomstufe zeigen, sonst wird es zu voll:
 // bewertete Orte ab Zoom 15, alle anderen ab Zoom 17
@@ -421,6 +574,58 @@ function updateLabelVisibility() {
 }
 map.on("zoomend", updateLabelVisibility);
 updateLabelVisibility();
+
+// ---------- Je weiter reingezoomt, desto mehr Orte ----------
+// Die Karte wird in ein unsichtbares Raster geteilt; pro Feld wird nur ein Ort
+// gezeigt. Beim Reinzoomen werden die Felder (in Metern) kleiner, also
+// erscheinen mehr Orte. Ab Zoom 17 sind alle sichtbar.
+// Bewertete Orte und der gerade ausgewählte Ort sind immer sichtbar.
+const SHOW_ALL_ZOOM = 17;
+const CELL_SIZE = { 12: 90, 13: 72, 14: 58, 15: 44, 16: 32 }; // Feldgröße in Bildschirmpixeln
+
+function cellSizeFor(zoom) {
+  if (zoom >= SHOW_ALL_ZOOM) return 0;
+  return CELL_SIZE[Math.round(zoom)] || 110; // noch weiter raus: sehr große Felder
+}
+
+// Feste Reihenfolge pro Ort, damit beim Verschieben nichts flackert
+function rankOf(key) {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return h >>> 0;
+}
+
+function priority(place) {
+  if (place.key === detail.selectedKey) return 4e9 + 2;
+  if (ratings[place.key]) return 4e9 + 1;
+  // Orte mit Namen vor unbenannten
+  return (place.name.startsWith("Unbenannt") ? 0 : 2e9) + (place.rank % 2e9);
+}
+
+function declutterMarkers() {
+  const zoom = map.getZoom();
+  const cell = cellSizeFor(zoom);
+  const taken = new Set();
+
+  const onMap = [...places.values()].filter((p) => layers[p.type].hasLayer(p.marker));
+  onMap.sort((a, b) => priority(b) - priority(a));
+
+  for (const place of onMap) {
+    let show = true;
+    if (cell) {
+      // Raster in Weltkoordinaten: bleibt beim Verschieben der Karte gleich
+      const pt = map.project(place.marker.getLatLng(), zoom);
+      const id = `${Math.floor(pt.x / cell)}:${Math.floor(pt.y / cell)}`;
+      const always = priority(place) > 4e9;
+      if (taken.has(id) && !always) show = false;
+      taken.add(id);
+    }
+    place.hidden = !show;
+    place.marker.getElement()?.classList.toggle("is-hidden", !show);
+  }
+  loadVisibleLogos();
+}
+map.on("zoomend", declutterMarkers);
 
 function refreshPopup(place) {
   // Erst neu zeichnen, wenn der Klick fertig verarbeitet ist. Sonst ist der
@@ -465,7 +670,7 @@ function renderRatingView(place, rating) {
     .filter((c) => rating.scores?.[c] != null)
     .map(
       (c) => `
-        <div class="criterion-row">
+        <div class="criterion-row c-${c}">
           <span class="criterion-label">${CRITERIA[c].label}</span>
           <span class="criterion-stars" aria-label="${rating.scores[c]} von 5 Sternen">${starString(rating.scores[c])}</span>
         </div>`
@@ -474,7 +679,7 @@ function renderRatingView(place, rating) {
 
   view.innerHTML = `
     <div class="overall">
-      <span class="overall-score">${formatScore(rating.stars)}</span>
+      <span class="overall-score ${scoreTier(rating.stars)}">${formatScore(rating.stars)}</span>
       <span class="overall-side">
         <span class="stars-display" aria-hidden="true">${starString(rating.stars)}</span>
         <span class="overall-label">Gesamt</span>
@@ -519,7 +724,7 @@ function renderRatingForm(place, rating) {
       ${criteria
         .map(
           (c) => `
-          <div class="criterion-input" data-criterion="${c}">
+          <div class="criterion-input c-${c}" data-criterion="${c}">
             <span class="criterion-text">
               <span class="criterion-label">${CRITERIA[c].label}</span>
               ${CRITERIA[c].hint ? `<span class="criterion-hint">${CRITERIA[c].hint}</span>` : ""}
@@ -621,6 +826,7 @@ function renderRatingForm(place, rating) {
 function showPlaces(elements) {
   Object.values(layers).forEach((layer) => layer.clearLayers());
   places.clear();
+  brandsReady = fetchBrandLogos(elements);
   elements.forEach(addMarker);
   updateView();
 
@@ -794,13 +1000,15 @@ function renderList(filters) {
     li.className = "list-in";
     li.style.setProperty("--i", Math.min(index, 12)); // gestaffeltes Einblenden
     li.innerHTML = `
-      <button type="button" class="place-item${isBest ? " best" : ""}" ${onMap ? "" : "disabled"}>
-        <span class="place-icon ${entry.type}" aria-hidden="true">${isBest ? "🏆" : TYPES[entry.type].icon}</span>
+      <button type="button" class="place-item ${entry.type}${isBest ? " best" : ""}" ${onMap ? "" : "disabled"}>
+        <span class="place-icon ${entry.type}${!isBest && entry.logo ? " has-logo" : ""}" aria-hidden="true">${
+          isBest ? "🏆" : entry.logo ? logoImg(entry) : TYPES[entry.type].icon
+        }</span>
         <span class="place-main">
           <span class="place-name">${escapeHtml(entry.name)}</span>
           <span class="place-meta">${escapeHtml(meta.join(" · "))}</span>
         </span>
-        ${score != null ? `<span class="place-stars">${formatScore(score)}★</span>` : ""}
+        ${score != null ? `<span class="place-stars ${scoreTier(score)}">${formatScore(score)}★</span>` : ""}
       </button>
     `;
     if (onMap) li.querySelector("button").onclick = () => focusPlace(entry.key);
@@ -836,6 +1044,25 @@ function updateView() {
   applyFiltersToMap(filters);
   renderList(filters);
   renderDetail(); // Bewertung im rechten Menü aktuell halten
+  renderHeaderStats();
+  declutterMarkers();
+}
+
+// Kleine Kennzahlen oben in der Kopfzeile
+function renderHeaderStats() {
+  const el = document.getElementById("header-stats");
+  const all = Object.values(ratings);
+  if (all.length === 0) {
+    el.hidden = true;
+    return;
+  }
+  const cafes = all.filter((r) => r.type === "cafe").length;
+  el.hidden = false;
+  el.innerHTML = `
+    <span class="stat"><b>${all.length}</b> bewertet</span>
+    <span class="stat stat-cafe">☕ <b>${cafes}</b></span>
+    <span class="stat stat-restaurant">🍽️ <b>${all.length - cafes}</b></span>
+    <span class="stat stat-avg">Ø <b>${formatScore(average(all.map((r) => r.stars)))}</b></span>`;
 }
 
 // ---------- Rechtes Menü: ausgewählter Ort ----------
@@ -903,7 +1130,7 @@ function renderDetail() {
         .map((c) => {
           const value = rating.scores[c];
           return `
-            <div class="bar-row">
+            <div class="bar-row c-${c}">
               <span class="bar-label">${CRITERIA[c].label}</span>
               <span class="bar" aria-hidden="true"><i style="--w:${value * 20}%"></i></span>
               <span class="bar-value" aria-label="${value} von 5">${value}</span>
@@ -913,21 +1140,23 @@ function renderDetail() {
     : "";
 
   detail.card.innerHTML = `
-    <div class="detail-kicker">${isCurrent ? "Ausgewählt" : "Zuletzt ausgewählt"}</div>
-    <div class="detail-head">
-      <span class="detail-icon ${info.type}" aria-hidden="true">${ICON_SVG[info.type]}</span>
-      <div class="detail-title">
-        <h2>${escapeHtml(info.name)}</h2>
-        <span class="detail-type">${type.label}</span>
+    <div class="detail-hero ${info.type}">
+      <div class="detail-kicker">${isCurrent ? "Ausgewählt" : "Zuletzt ausgewählt"}</div>
+      <div class="detail-head">
+        <span class="detail-icon ${info.type}${info.logo ? " has-logo" : ""}" aria-hidden="true">${placeSymbol(info)}</span>
+        <div class="detail-title">
+          <h2>${escapeHtml(info.name)}</h2>
+          <span class="detail-type">${type.label}</span>
+        </div>
       </div>
+      ${info.address ? `<p class="detail-address">${escapeHtml(info.address)}</p>` : ""}
     </div>
-    ${info.address ? `<p class="detail-address">${escapeHtml(info.address)}</p>` : ""}
 
     ${
       rating
         ? `
       <div class="detail-score">
-        <span class="detail-score-value">${formatScore(rating.stars)}</span>
+        <span class="detail-score-value ${scoreTier(rating.stars)}">${formatScore(rating.stars)}</span>
         <span class="detail-score-side">
           <span class="stars-display" aria-hidden="true">${starString(rating.stars)}</span>
           <span class="overall-label">Gesamtnote</span>

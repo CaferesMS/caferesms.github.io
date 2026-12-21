@@ -1498,3 +1498,654 @@ textarea {
     left: -36px;
   }
 }
+
+/* ============================================================
+   Design 2.0 – moderner & vielfältiger
+   (überschreibt Teile der Grundgestaltung oben)
+   ============================================================ */
+
+:root {
+  --bg: #f6f3ee;
+  --border: #ece5da;
+  --radius: 14px;
+  --radius-lg: 22px;
+  --shadow: 0 10px 30px -8px rgba(45, 28, 15, 0.22), 0 2px 6px rgba(45, 28, 15, 0.06);
+  --glass: rgba(255, 255, 255, 0.82);
+  --espresso: #2a1b12;
+
+  /* jedes Kriterium bekommt eine eigene Farbe */
+  --c-coffee: #9a5b2c;
+  --c-food: #2f9e6b;
+  --c-service: #3a7bd5;
+  --c-ambiance: #9b5de5;
+  --c-price: #e0861a;
+
+  /* Notenfarben */
+  --tier-top: #1f9d55;
+  --tier-good: #7cb518;
+  --tier-ok: #f2a900;
+  --tier-low: #e2553d;
+
+  --grad-cafe: linear-gradient(135deg, #c8884a 0%, #8a4f24 100%);
+  --grad-restaurant: linear-gradient(135deg, #ff7a59 0%, #c63f33 100%);
+  --grad-accent: linear-gradient(135deg, #f0a04b 0%, #c0672e 55%, #a2412a 100%);
+
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* ---------- Kopfzeile: dunkles Espresso mit Farbverlauf ---------- */
+
+.site-header {
+  position: relative;
+  gap: 12px;
+  background:
+    radial-gradient(120% 180% at 0% 0%, rgba(240, 160, 75, 0.28), transparent 55%),
+    radial-gradient(80% 160% at 100% 100%, rgba(155, 93, 229, 0.22), transparent 60%),
+    var(--espresso);
+  border-bottom: none;
+  color: #fff;
+  box-shadow: 0 4px 18px rgba(30, 18, 10, 0.25);
+}
+
+.logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--grad-accent);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(240, 140, 60, 0.45);
+  transform: rotate(-6deg);
+  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.site-header:hover .logo {
+  transform: rotate(4deg) scale(1.06);
+}
+
+.site-header h1 {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.site-header h1 span {
+  background: linear-gradient(90deg, #ffc26b, #ff8a5c 60%, #e58ad6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.header-stats {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.header-stats[hidden] {
+  display: none;
+}
+
+.stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.8);
+  white-space: nowrap;
+}
+
+.stat b {
+  color: #fff;
+}
+
+.stat-avg {
+  border-color: transparent;
+  background: var(--grad-accent);
+  color: #fff;
+}
+
+/* ---------- Karte ---------- */
+
+#map {
+  background: #e9e5dd;
+}
+
+/* Karte etwas entsättigt und heller: Marker stechen mehr hervor */
+.leaflet-tile-pane {
+  filter: saturate(0.55) brightness(1.04) contrast(0.92) sepia(0.08);
+}
+
+/* ---------- Seitenleiste ---------- */
+
+.sidebar {
+  background: var(--surface);
+}
+
+.sidebar-controls {
+  border-bottom: none;
+}
+
+.search {
+  height: 46px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: #f2ede6;
+}
+
+.search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(192, 103, 46, 0.15);
+}
+
+.chip {
+  border-color: var(--border);
+  background: #faf8f5;
+  font-weight: 500;
+}
+
+/* jeder Filter in seiner eigenen Farbe */
+.chip:has(#filter-cafe:checked) {
+  background: var(--grad-cafe);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(138, 79, 36, 0.3);
+}
+
+.chip:has(#filter-restaurant:checked) {
+  background: var(--grad-restaurant);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(198, 63, 51, 0.3);
+}
+
+.chip:has(#filter-rated:checked) {
+  background: linear-gradient(135deg, #ffd25e, #f2a900);
+  border-color: transparent;
+  color: #4a3200;
+  box-shadow: 0 3px 10px rgba(242, 169, 0, 0.35);
+}
+
+.chip:has(#filter-cafe:checked) .dot,
+.chip:has(#filter-restaurant:checked) .dot {
+  background: #fff;
+}
+
+.select-chip {
+  background: #f3effb;
+  border-color: #e4dbf5;
+}
+
+.select-chip select {
+  color: #6b3fb8;
+}
+
+.list-header {
+  padding-top: 0.6rem;
+}
+
+.list-header h2 {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.list-header select {
+  border-radius: 999px;
+  padding: 0 10px;
+  background: #faf8f5;
+}
+
+/* Listeneinträge als kleine Karten mit Farbstreifen */
+.place-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0.2rem 0.8rem 1rem;
+}
+
+.place-item {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.place-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--cafe);
+}
+
+.place-item.restaurant::before {
+  background: var(--restaurant);
+}
+
+.place-item:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
+}
+
+.place-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.place-icon.cafe {
+  background: linear-gradient(135deg, #fbeedd, #f1d9bd);
+}
+
+.place-icon.restaurant {
+  background: linear-gradient(135deg, #ffe6df, #f9cfc6);
+}
+
+.place-item.best {
+  background: linear-gradient(120deg, #fff8e1, #fff 70%);
+  border-color: #f5d77a;
+}
+
+.place-item.best::before {
+  background: linear-gradient(180deg, #ffd25e, #f2a900);
+}
+
+.place-item.best .place-icon {
+  background: linear-gradient(135deg, #ffe48a, #f6b92c);
+}
+
+/* Notenschild: Farbe je nach Note */
+.place-stars {
+  padding: 3px 9px;
+  color: #fff;
+  background: var(--tier-ok);
+}
+
+.place-stars.tier-top { background: var(--tier-top); }
+.place-stars.tier-good { background: var(--tier-good); }
+.place-stars.tier-ok { background: var(--tier-ok); color: #4a3200; }
+.place-stars.tier-low { background: var(--tier-low); }
+
+.sidebar-footer {
+  border-top-color: var(--border);
+  background: #faf8f5;
+}
+
+/* ---------- Desktop: Seitenleiste schwebt über der Karte ---------- */
+
+@media (min-width: 769px) {
+  #map {
+    position: absolute;
+    inset: 0;
+  }
+
+  .sidebar {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    bottom: 14px;
+    width: 350px;
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: var(--radius-lg);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    backdrop-filter: blur(16px) saturate(1.4);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .sidebar-footer {
+    background: transparent;
+  }
+
+  /* Zoom-Knöpfe neben die Seitenleiste schieben */
+  .leaflet-left {
+    left: 368px;
+  }
+
+  .detail-panel {
+    top: 14px;
+    right: 14px;
+  }
+}
+
+/* ---------- Rechtes Menü ---------- */
+
+.detail-card {
+  padding: 0 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+
+.detail-card > :not(.detail-hero) {
+  margin-left: 18px;
+  margin-right: 18px;
+}
+
+.detail-card > .detail-empty {
+  padding-top: 22px;
+}
+
+/* farbiger Kopfbereich je nach Typ */
+.detail-hero {
+  padding: 16px 18px 16px;
+  color: #fff;
+  background: var(--grad-cafe);
+}
+
+.detail-hero.restaurant {
+  background: var(--grad-restaurant);
+}
+
+.detail-hero .detail-kicker {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.detail-hero .detail-icon {
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.detail-hero .detail-type,
+.detail-hero .detail-address {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.detail-title h2 {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.detail-score {
+  border-top: none;
+  margin-top: 16px;
+  padding-top: 0;
+}
+
+.detail-toggle {
+  background: var(--espresso);
+  color: #ffc26b;
+}
+
+.detail-toggle:hover {
+  background: #3d2819;
+}
+
+/* ---------- Noten-Farben (große Zahlen) ---------- */
+
+.overall-score,
+.detail-score-value {
+  font-family: var(--font-display);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  background-image: linear-gradient(135deg, #f6c24a, #e0861a);
+}
+
+.tier-top.overall-score,
+.tier-top.detail-score-value {
+  background-image: linear-gradient(135deg, #3ccf7a, #1f8a4c);
+}
+
+.tier-good.overall-score,
+.tier-good.detail-score-value {
+  background-image: linear-gradient(135deg, #a3d14a, #5e9a12);
+}
+
+.tier-low.overall-score,
+.tier-low.detail-score-value {
+  background-image: linear-gradient(135deg, #ff8a6b, #c63f33);
+}
+
+/* ---------- Kriterien in eigenen Farben ---------- */
+
+.c-coffee { --c: var(--c-coffee); }
+.c-food { --c: var(--c-food); }
+.c-service { --c: var(--c-service); }
+.c-ambiance { --c: var(--c-ambiance); }
+.c-price { --c: var(--c-price); }
+
+.bar-row .bar-label,
+.criterion-row .criterion-label,
+.criterion-input .criterion-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bar-row .bar-label::before,
+.criterion-row .criterion-label::before,
+.criterion-input .criterion-label::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, var(--accent));
+}
+
+.bar {
+  height: 10px;
+  background: color-mix(in srgb, var(--c, var(--star)) 14%, #fff);
+}
+
+.bar i {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c, var(--star)) 60%, #fff), var(--c, var(--star)));
+}
+
+.bar-value {
+  color: var(--c, var(--text));
+}
+
+.criterion-row .criterion-stars {
+  color: var(--c, var(--star));
+}
+
+.criteria-list {
+  background: #faf8f5;
+  border: 1px solid var(--border);
+}
+
+/* ---------- Popup ---------- */
+
+.leaflet-popup-content-wrapper {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.popup strong {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.popup-type {
+  padding: 2px 10px;
+  color: #fff !important;
+}
+
+.popup-type.cafe {
+  background: var(--grad-cafe);
+}
+
+.popup-type.restaurant {
+  background: var(--grad-restaurant);
+}
+
+.overall-preview {
+  background: linear-gradient(135deg, #fff3e3, #fde7f1);
+}
+
+/* ---------- Knöpfe ---------- */
+
+.btn {
+  border-radius: 12px;
+}
+
+.btn-primary {
+  background: var(--grad-accent);
+  box-shadow: 0 3px 10px rgba(192, 103, 46, 0.28);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--grad-accent);
+  filter: brightness(1.06);
+}
+
+.btn-secondary {
+  border-color: var(--border);
+  background: #faf8f5;
+}
+
+/* ---------- Marker ---------- */
+
+.place-marker-cafe .pin {
+  background: var(--grad-cafe);
+}
+
+.place-marker-restaurant .pin {
+  background: var(--grad-restaurant);
+}
+
+.pin {
+  box-shadow: 0 3px 8px rgba(40, 25, 10, 0.35);
+}
+
+.place-marker.is-rated .pin {
+  box-shadow: 0 0 0 3px var(--star), 0 0 0 6px rgba(242, 169, 0, 0.25), 0 4px 10px rgba(40, 25, 10, 0.4);
+}
+
+.place-marker.is-rated:hover .pin {
+  box-shadow: 0 0 0 3px var(--star), 0 0 0 8px rgba(242, 169, 0, 0.3), 0 6px 14px rgba(40, 25, 10, 0.45);
+}
+
+.pin-score.tier-top { background: var(--tier-top); }
+.pin-score.tier-good { background: var(--tier-good); }
+.pin-score.tier-low { background: var(--tier-low); }
+
+.pin-label {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 3px rgba(40, 25, 10, 0.2);
+  text-shadow: none;
+}
+
+/* ---------- Leaflet-Knöpfe ---------- */
+
+.leaflet-touch .leaflet-bar,
+.leaflet-bar {
+  border-radius: 14px;
+}
+
+.leaflet-bar a {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.status {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* ---------- Handy ---------- */
+
+@media (max-width: 768px) {
+  .site-header h1 {
+    font-size: 1.1rem;
+  }
+
+  /* auf dem Handy nur die wichtigsten Kennzahlen */
+  .stat-cafe,
+  .stat-restaurant {
+    display: none;
+  }
+
+  .sidebar {
+    border-radius: 24px 24px 0 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .header-stats .stat:first-child {
+    display: none;
+  }
+}
+
+/* Statushinweis auf dem Desktop neben der Seitenleiste zentrieren */
+@media (min-width: 769px) {
+  .status {
+    left: calc(50% + 182px);
+    max-width: calc(100% - 420px);
+  }
+}
+
+/* ---------- Zoomabhängig ausgeblendete Orte ---------- */
+.place-marker.is-hidden {
+  display: none;
+}
+
+/* Beim Reinzoomen tauchen neue Orte sanft auf */
+.place-marker {
+  animation: marker-in 0.3s ease-out;
+}
+
+@keyframes marker-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Logos statt Symbol ---------- */
+
+/* Marker: weißer Kreis mit Logo, Rand in der Farbe des Typs */
+.place-marker .pin.has-logo {
+  background: #fff;
+  border: 2.5px solid var(--cafe);
+  overflow: visible;
+}
+
+.place-marker-restaurant .pin.has-logo {
+  border-color: var(--restaurant);
+}
+
+.pin.has-logo img,
+.detail-icon.has-logo img,
+.place-icon.has-logo img {
+  width: 68%;
+  height: 68%;
+  object-fit: contain;
+  border-radius: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.detail-icon.has-logo {
+  background: #fff !important;
+  box-shadow: 0 2px 8px rgba(40, 25, 10, 0.25) !important;
+}
+
+.place-icon.has-logo {
+  background: #fff;
+  border: 1px solid var(--border);
+}
