@@ -1,4 +1,4 @@
-# Lädt jeden Tag alle Cafés und Restaurants in Münster von OpenStreetMap
+# Lädt jeden Tag alle Cafés, Restaurants, Imbisse und Bars in Münster von OpenStreetMap
 # (Overpass) und speichert sie als places.json im Repository. Die Website lädt
 # zuerst diese Datei – so funktioniert sie auch, wenn die Overpass-Server überlastet sind.
 name: Orte aktualisieren
@@ -21,8 +21,9 @@ jobs:
         run: |
           set -u
           BBOX='51.84,7.47,52.06,7.78'
-          QUERY="[out:json][timeout:90];(nwr[\"amenity\"=\"cafe\"]($BBOX);nwr[\"amenity\"=\"restaurant\"]($BBOX););out center tags;"
-          KEEP='^(amenity|name|website|contact:website|brand:wikidata|addr:street|addr:housenumber|addr:postcode|addr:city)$'
+          # Cafés, Restaurants, Imbisse (z. B. Döner), Bars, Kneipen und Biergärten
+          QUERY="[out:json][timeout:90];nwr[\"amenity\"~\"^(cafe|restaurant|fast_food|bar|pub|biergarten)$\"]($BBOX);out center tags;"
+          KEEP='^(amenity|name|cuisine|website|contact:website|brand:wikidata|addr:street|addr:housenumber|addr:postcode|addr:city)$'
           SERVERS="https://overpass-api.de/api/interpreter https://overpass.private.coffee/api/interpreter https://overpass.kumi.systems/api/interpreter https://maps.mail.ru/osm/tools/overpass/api/interpreter"
 
           for attempt in 1 2 3 4; do
@@ -30,7 +31,7 @@ jobs:
               echo "Versuch $attempt: $url"
               if curl -sS --fail --max-time 150 -A "muenster-food-map-updater (GitHub Actions)" \
                    --data-urlencode "data=$QUERY" "$url" -o raw.json \
-                 && jq -e '.elements | length > 100' raw.json > /dev/null 2>&1; then
+                 && jq -e '.elements | length > 300' raw.json > /dev/null 2>&1; then
                 jq -c --argjson now "$(date +%s)000" --arg keep "$KEEP" '
                   { savedAt: $now,
                     elements: [ .elements[]

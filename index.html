@@ -78,7 +78,7 @@
             <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
           </svg>
           <input type="search" id="search" class="search"
-                 placeholder="Café oder Restaurant suchen …" aria-label="Orte nach Namen suchen">
+                 placeholder="Café, Restaurant oder Bar suchen …" aria-label="Orte nach Namen suchen">
         </div>
 
         <div class="filters">
@@ -91,6 +91,10 @@
             <span class="dot dot-restaurant"></span> Restaurants
           </label>
           <label class="chip">
+            <input type="checkbox" id="filter-bar" checked>
+            <span class="dot dot-bar"></span> Bars
+          </label>
+          <label class="chip">
             <input type="checkbox" id="filter-rated"> Nur bewertete
           </label>
           <label class="chip select-chip">
@@ -99,6 +103,7 @@
               <option value="overall">Gesamt</option>
               <option value="coffee">☕ Kaffee</option>
               <option value="food">Essen</option>
+              <option value="drinks">🍸 Getränke</option>
               <option value="service">Service</option>
               <option value="ambiance">Ambiente</option>
               <option value="price">Preis</option>

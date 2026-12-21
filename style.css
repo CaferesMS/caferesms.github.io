@@ -541,14 +541,14 @@ textarea {
   font-weight: 600;
 }
 
-.bar {
+.bar-row .bar {
   height: 8px;
   border-radius: 999px;
   background: #f1ebe3;
   overflow: hidden;
 }
 
-.bar i {
+.bar-row .bar i {
   display: block;
   width: var(--w);
   height: 100%;
@@ -1942,12 +1942,12 @@ textarea {
   background: var(--c, var(--accent));
 }
 
-.bar {
+.bar-row .bar {
   height: 10px;
   background: color-mix(in srgb, var(--c, var(--star)) 14%, #fff);
 }
 
-.bar i {
+.bar-row .bar i {
   background: linear-gradient(90deg, color-mix(in srgb, var(--c, var(--star)) 60%, #fff), var(--c, var(--star)));
 }
 
@@ -2991,7 +2991,7 @@ textarea {
   }
 }
 
-/* ---------- Restaurant „umdrehen“: auch als Café bewerten ---------- */
+/* ---------- Orte „umdrehen“: auch als andere Kategorie bewerten ---------- */
 .popup-type-row {
   display: flex;
   flex-wrap: wrap;
@@ -3004,16 +3004,41 @@ textarea {
   margin-top: 0;
 }
 
+.popup-side-hint {
+  color: var(--text-muted, #8a7a6c);
+  font-size: 0.72rem;
+  font-style: italic;
+}
+
+.flip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.flip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-muted, #8a7a6c);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
 .flip-btn {
+  --flip: var(--cafe);
+  --flip-soft: #f5e9dc;
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 9px 2px 6px;
-  border: 1.5px dashed #c9a27e;
+  padding: 2px 9px;
+  border: 1.5px dashed color-mix(in srgb, var(--flip) 55%, white);
   border-radius: 999px;
-  background: #fffaf4;
-  color: var(--cafe);
+  background: #fff;
+  color: var(--flip);
   font: inherit;
   font-size: 0.72rem;
   font-weight: 700;
@@ -3021,8 +3046,18 @@ textarea {
   transition: background 0.15s, border-color 0.15s, transform 0.15s;
 }
 
+.flip-btn.flip-restaurant {
+  --flip: var(--restaurant);
+  --flip-soft: #f9e3e0;
+}
+
+.flip-btn.flip-bar {
+  --flip: var(--bar);
+  --flip-soft: #f0e4f7;
+}
+
 .flip-btn:hover {
-  background: #f5e9dc;
+  background: var(--flip-soft);
   border-style: solid;
 }
 
@@ -3030,15 +3065,10 @@ textarea {
   transform: scale(0.95);
 }
 
-/* Auf der Café-Seite führt der Knopf zurück zum Restaurant */
-.flip-btn.flipped {
-  border-color: #e8a59c;
-  background: #fff6f4;
-  color: var(--restaurant);
-}
-
-.flip-btn.flipped:hover {
-  background: #f9e3e0;
+/* Knopf zurück zur Hauptkategorie: durchgezogener Rand */
+.flip-btn.back {
+  border-style: solid;
+  background: var(--flip-soft);
 }
 
 .flip-icon {
@@ -3048,11 +3078,11 @@ textarea {
   transition: transform 0.35s ease;
 }
 
-.flip-btn:hover .flip-icon {
+.flip-row:hover .flip-icon {
   transform: rotate(-180deg);
 }
 
-/* Punkt: auf der anderen Seite gibt es schon Bewertungen */
+/* Punkt: auf dieser Seite gibt es schon Bewertungen */
 .flip-dot {
   position: absolute;
   top: -3px;
@@ -3081,15 +3111,68 @@ textarea {
   }
 }
 
-/* Café-Seite eines Restaurants: warmer Kaffee-Ton am Rand */
+/* Umgedrehte Seite: farbiger Rand in der Farbe der gezeigten Kategorie */
 .popup.is-flipped {
-  box-shadow: inset 3px 0 0 #c08552;
+  box-shadow: inset 3px 0 0 var(--cafe);
   padding-left: 8px;
   margin-left: -8px;
+}
+
+.popup.is-flipped[data-side="restaurant"] {
+  box-shadow: inset 3px 0 0 var(--restaurant);
+}
+
+.popup.is-flipped[data-side="bar"] {
+  box-shadow: inset 3px 0 0 var(--bar);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .popup.flip-in {
     animation: none;
   }
+}
+
+/* ---------- Kategorie „Bar“: Pflaumen-Violett ---------- */
+:root {
+  --bar: #7a3a9e;
+  --grad-bar: linear-gradient(135deg, #b46ee0 0%, #6a2c91 100%);
+  --c-drinks: #d6457a; /* Kriterium Getränke */
+}
+
+.c-drinks { --c: var(--c-drinks); }
+
+.dot-bar { background: var(--bar); }
+
+.chip:has(#filter-bar:checked) {
+  background: var(--grad-bar);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(122, 58, 158, 0.3);
+}
+
+.chip:has(#filter-bar:checked) .dot {
+  background: #fff;
+}
+
+.place-item.bar::before { background: var(--bar); }
+
+.place-icon.bar { background: linear-gradient(135deg, #f3e6fa, #e2cbf0); }
+
+.detail-icon.bar { background: var(--bar); }
+
+.detail-hero.bar { background: var(--grad-bar); }
+
+.popup-type.bar { background: var(--grad-bar); }
+
+.place-marker-bar .pin { background: var(--grad-bar); }
+
+.place-marker-bar .pin.has-logo {
+  background: #fff;
+  border-color: var(--bar);
+}
+
+.place-marker-bar .pin-label { color: #5a2479; }
+
+@media (max-width: 768px) {
+  .stat-bar { display: none; }
 }
