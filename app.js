@@ -237,11 +237,11 @@ function readCache() {
   return null;
 }
 
-function writeCache(elements) {
+function writeCache(elements, ownSavedAt = null) {
   try {
     localStorage.setItem(
       CACHE_KEY,
-      JSON.stringify({ savedAt: Date.now(), elements })
+      JSON.stringify({ savedAt: Date.now(), ownSavedAt, elements })
     );
   } catch (err) {
     console.warn("Cache konnte nicht gespeichert werden:", err);
@@ -1035,29 +1035,26 @@ async function fetchOwnPlaces() {
 
 async function loadPlaces(forceRefresh = false) {
   const cached = readCache();
-  const cacheIsFresh =
-    cached && Date.now() - cached.savedAt < CACHE_MAX_AGE_MS;
 
   // Gespeicherte Daten sofort anzeigen
   if (cached) showPlaces(cached.elements);
-  if (cacheIsFresh && !forceRefresh) {
-    setStatus("");
-    return;
-  }
+  else setStatus("Lade Cafés und Restaurants …");
 
-  // Zuerst die eigene Kopie (places.json, wird wöchentlich per GitHub Action aktualisiert):
-  // schnell und unabhängig von den oft überlasteten Overpass-Servern
-  if (!cached) setStatus("Lade Cafés und Restaurants …");
+  // Bei jedem Öffnen die eigene Kopie (places.json, täglich per GitHub Action
+  // aktualisiert) prüfen: klein, schnell und unabhängig von Overpass
   const own = await fetchOwnPlaces();
   if (own) {
-    if (!cached || own.savedAt > cached.savedAt) {
-      writeCache(own.elements);
+    if (!cached || cached.ownSavedAt !== own.savedAt) {
+      writeCache(own.elements, own.savedAt);
       showPlaces(own.elements);
     }
-    if (Date.now() - own.savedAt < OWN_PLACES_MAX_AGE_MS) {
+    if (!forceRefresh && Date.now() - own.savedAt < OWN_PLACES_MAX_AGE_MS) {
       setStatus("");
       return;
     }
+  } else if (cached && !forceRefresh && Date.now() - cached.savedAt < CACHE_MAX_AGE_MS) {
+    setStatus("");
+    return;
   }
 
   setStatus(
