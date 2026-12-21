@@ -2165,3 +2165,334 @@ textarea {
 .place-marker.is-minor .pin-label {
   display: none;
 }
+
+/* ============================================================
+   Anmeldung + Bewertungen von Freunden
+   ============================================================ */
+
+/* Konto-Knopf oben rechts */
+.account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-left: 8px;
+  padding: 0 14px 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, transform 0.15s;
+}
+
+.header-stats[hidden] + .account-btn {
+  margin-left: auto;
+}
+
+.account-btn[hidden] {
+  display: none;
+}
+
+.account-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.account-btn:active {
+  transform: scale(0.95);
+}
+
+.account-btn:not(.logged-in) {
+  border-color: transparent;
+  background: var(--grad-accent);
+  box-shadow: 0 3px 10px rgba(240, 140, 60, 0.35);
+}
+
+.account-btn.logged-in {
+  padding-left: 4px;
+}
+
+.account-name {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Rundes Namens-Kürzel in eigener Farbe */
+.friend-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: hsl(var(--h, 20) 60% 52%);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+/* Anmelde-Fenster */
+.login-dialog {
+  width: min(380px, calc(100% - 32px));
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 60px -12px rgba(30, 18, 10, 0.45);
+}
+
+.login-dialog[open] {
+  animation: popup-in 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.login-dialog::backdrop {
+  background: rgba(30, 18, 10, 0.45);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+}
+
+.login-logo {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 2px;
+  border-radius: 16px;
+  background: var(--grad-accent);
+  font-size: 1.6rem;
+  box-shadow: 0 6px 16px rgba(240, 140, 60, 0.4);
+  transform: rotate(-6deg);
+}
+
+.login-form h2 {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.login-sub {
+  margin-top: -6px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.login-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f2ede6;
+}
+
+.login-tab {
+  height: 36px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.login-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.login-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.login-label[hidden] {
+  display: none;
+}
+
+.login-label input {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #f2ede6;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.login-label input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 4px rgba(192, 103, 46, 0.15);
+}
+
+.login-error {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.login-note {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff6df;
+  color: #7a5200;
+  font-size: 0.8rem;
+}
+
+.login-error[hidden],
+.login-note[hidden] {
+  display: none;
+}
+
+.login-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.login-actions .btn {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+
+/* Block „Von Freunden“ (Popup + rechtes Menü) */
+.community {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #dfe8fb;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, #f2f6ff, #f7f2ff);
+}
+
+.community-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #3a5fb0;
+}
+
+.community-avg {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.friend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0 !important;
+  padding: 0;
+}
+
+.friend-rating {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.friend-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.friend-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.friend-comment {
+  font-size: 0.82rem;
+  font-style: italic;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.friend-date {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.friend-rating .place-stars {
+  font-size: 0.75rem;
+}
+
+.detail-card > .community {
+  margin-left: 18px;
+  margin-right: 18px;
+}
+
+/* Marker: nur von Freunden bewertet → blauer Ring statt Gold */
+.place-marker.is-community .pin {
+  box-shadow: 0 0 0 3px #5b8def, 0 0 0 6px rgba(91, 141, 239, 0.22), 0 4px 10px rgba(40, 25, 10, 0.4);
+}
+
+.pin-score.community {
+  outline: 2px solid #5b8def;
+  outline-offset: -1px;
+}
+
+@media (max-width: 768px) {
+  .account-btn {
+    height: 34px;
+    padding: 0 10px;
+  }
+
+  .account-btn.logged-in .account-name {
+    display: none;
+  }
+
+  .account-btn.logged-in {
+    padding: 0 3px;
+  }
+}
+
+.community-head {
+  flex-wrap: wrap;
+}
+
+.community-head > span:first-child {
+  white-space: nowrap;
+}
+
+.login-tab.active {
+  color: var(--accent-dark);
+  box-shadow: 0 1px 4px rgba(60, 40, 20, 0.15), inset 0 -2px 0 var(--accent);
+}

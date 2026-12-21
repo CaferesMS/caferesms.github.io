@@ -1,5 +1,14 @@
 // Münster Food Map
 
+// ---------- Supabase (Anmeldung + gemeinsame Bewertungen) ----------
+// Öffentliche Werte aus dem Supabase-Dashboard (Project Settings → API Keys).
+// Der Publishable key darf im Code stehen; die Daten schützen die Regeln (RLS) in der Datenbank.
+// Leer gelassen: Die Seite läuft wie bisher nur mit Bewertungen im Browser.
+const SUPABASE_URL = "https://twefxhdrwjmkmlepvfcf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_A-nOpkkEaJrswkmZ5QXdOA_MM_jgSR7";
+// Aus dem Namen wird intern eine Schein-E-Mail gebaut (es werden keine Mails verschickt)
+const LOGIN_DOMAIN = "nutzer.foodmap.invalid";
+
 // Mittelpunkt: Innenstadt Münster (Prinzipalmarkt / Dom)
 const MUENSTER_CENTER = [51.9607, 7.6261];
 const START_ZOOM = 14;
@@ -325,7 +334,64 @@ function loadRatings() {
 }
 
 function saveRatings() {
+  // Angemeldet: Bewertungen liegen online (cloudSave), der Browser-Speicher bleibt unangetastet
+  if (isLoggedIn()) return;
   localStorage.setItem(RATINGS_KEY, JSON.stringify(ratings));
+}
+
+// ---------- Bewertungen der anderen ----------
+const others = new Map(); // "node/123" -> [{ userId, author, stars, scores, comment, visited, updatedAt }]
+const cloud = { client: null, user: null, displayName: "" };
+
+function isLoggedIn() {
+  return !!cloud.user;
+}
+
+function othersFor(key) {
+  return others.get(key) || [];
+}
+
+function isRatedByAnyone(key) {
+  return !!ratings[key] || othersFor(key).length > 0;
+}
+
+// Feste Farbe pro Person für das Namens-Kürzel
+function hueFor(id) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return Math.abs(h) % 360;
+}
+
+// HTML-Block „Von Freunden“ für Popup und rechtes Menü
+function renderCommunityHtml(key) {
+  const list = othersFor(key);
+  if (!list.length) return "";
+  const avg = average(list.map((r) => r.stars));
+  const rows = [...list]
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .map(
+      (r) => `
+      <li class="friend-rating">
+        <span class="friend-avatar" style="--h:${hueFor(r.userId)}" aria-hidden="true">${escapeHtml(
+          r.author.slice(0, 1).toUpperCase()
+        )}</span>
+        <span class="friend-main">
+          <span class="friend-name">${escapeHtml(r.author)}</span>
+          ${r.comment ? `<span class="friend-comment">${escapeHtml(r.comment)}</span>` : ""}
+          ${r.visited ? `<span class="friend-date">Besucht am ${formatDate(r.visited)}</span>` : ""}
+        </span>
+        <span class="place-stars ${scoreTier(r.stars)}">${formatScore(r.stars)}★</span>
+      </li>`
+    )
+    .join("");
+  return `
+    <div class="community">
+      <div class="community-head">
+        <span>Von Freunden</span>
+        <span class="community-avg">Ø ${formatScore(avg)} · ${list.length} ${list.length === 1 ? "Bewertung" : "Bewertungen"}</span>
+      </div>
+      <ul class="friend-list">${rows}</ul>
+    </div>`;
 }
 
 function todayIso() {
@@ -406,16 +472,24 @@ function placeSymbol(place) {
 
 function buildIcon(place) {
   const rating = ratings[place.key];
+  const friends = othersFor(place.key);
+  // Eigene Note hat Vorrang; sonst der Durchschnitt der Freunde
+  const score = rating ? rating.stars : friends.length ? average(friends.map((r) => r.stars)) : null;
   const label = place.name.startsWith("Unbenannt") ? "" : shortName(place.name);
   // Logos etwas größer, damit man sie erkennt
-  const size = (rating ? 34 : 28) + (place.logo ? 4 : 0);
+  const size = (score != null ? 34 : 28) + (place.logo ? 4 : 0);
+  const state = rating ? " is-rated" : friends.length ? " is-community" : "";
 
   return L.divIcon({
-    className: `place-marker place-marker-${place.type}${rating ? " is-rated" : ""}`,
+    className: `place-marker place-marker-${place.type}${state}`,
     html: `
       <div class="pin${place.logo ? " has-logo" : ""}">
         ${placeSymbol(place)}
-        ${rating ? `<span class="pin-score ${scoreTier(rating.stars)}">${formatScore(rating.stars)}</span>` : ""}
+        ${
+          score != null
+            ? `<span class="pin-score ${scoreTier(score)}${rating ? "" : " community"}">${formatScore(score)}</span>`
+            : ""
+        }
       </div>
       ${label ? `<div class="pin-label">${escapeHtml(label)}</div>` : ""}
     `,
@@ -428,7 +502,9 @@ function buildIcon(place) {
 // Icon nur austauschen, wenn sich etwas Sichtbares geändert hat
 function styleMarker(place) {
   const rating = ratings[place.key];
-  const iconKey = `${rating ? `rated-${rating.stars}` : "plain"}|${place.logo || ""}`;
+  const friends = othersFor(place.key);
+  const friendsKey = friends.map((r) => r.stars).join(",");
+  const iconKey = `${rating ? `rated-${rating.stars}` : "plain"}|${friendsKey}|${place.logo || ""}`;
   if (place.iconKey === iconKey) return;
 
   place.iconKey = iconKey;
@@ -437,7 +513,7 @@ function styleMarker(place) {
   place.marker.getElement()?.classList.toggle("is-hidden", !!place.hidden);
   place.marker.getElement()?.classList.toggle("is-minor", !!place.minor);
   // Bewertete Orte liegen über den anderen
-  place.marker.setZIndexOffset(rating ? 1000 : 0);
+  place.marker.setZIndexOffset(rating ? 1000 : friends.length ? 500 : 0);
 }
 
 // ---------- Logos der Cafés und Restaurants ----------
@@ -601,7 +677,7 @@ function rankOf(key) {
 
 function priority(place) {
   if (place.key === detail.selectedKey) return 4e9 + 2;
-  if (ratings[place.key]) return 4e9 + 1;
+  if (isRatedByAnyone(place.key)) return 4e9 + 1;
   // Orte mit Namen vor unbenannten
   return (place.name.startsWith("Unbenannt") ? 0 : 2e9) + (place.rank % 2e9);
 }
@@ -666,9 +742,13 @@ function renderPopup(place) {
   `;
 
   const rating = ratings[place.key];
+  const community = renderCommunityHtml(place.key);
   if (rating && !place.editing) {
     el.append(renderRatingView(place, rating));
+    if (community) el.insertAdjacentHTML("beforeend", community);
   } else {
+    // Noch nicht selbst bewertet: erst zeigen, was die Freunde sagen
+    if (community && !place.editing) el.insertAdjacentHTML("beforeend", community);
     el.append(renderRatingForm(place, rating));
   }
   return el;
@@ -715,6 +795,7 @@ function renderRatingView(place, rating) {
     if (!confirm(`Bewertung für „${place.name}“ löschen?`)) return;
     delete ratings[place.key];
     saveRatings();
+    cloudDelete(place.key);
     refreshPopup(place);
   };
   return view;
@@ -820,6 +901,7 @@ function renderRatingForm(place, rating) {
       updatedAt: new Date().toISOString(),
     };
     saveRatings();
+    cloudSave([place.key]);
     place.editing = false;
     place.justSaved = true; // für die „Gespeichert“-Animation
     refreshPopup(place);
@@ -1178,8 +1260,9 @@ function renderDetail() {
       ${criteriaBars ? `<div class="detail-bars">${criteriaBars}</div>` : ""}
       ${rating.comment ? `<blockquote class="detail-comment">${escapeHtml(rating.comment)}</blockquote>` : ""}
       ${rating.visited ? `<div class="rating-date">Besucht am ${formatDate(rating.visited)}</div>` : ""}`
-        : `<div class="detail-unrated">Noch nicht bewertet.</div>`
+        : `<div class="detail-unrated">${othersFor(key).length ? "Du hast hier noch nicht bewertet." : "Noch nicht bewertet."}</div>`
     }
+    ${renderCommunityHtml(key)}
 
     <div class="detail-actions">
       <button type="button" class="btn btn-primary" data-action="rate" ${onMap ? "" : "disabled"}>
@@ -1327,19 +1410,23 @@ async function importRatings(file) {
   let added = 0;
   let updated = 0;
   let kept = 0;
+  const changed = [];
   for (const [key, r] of Object.entries(valid)) {
     const existing = ratings[key];
     if (!existing) {
       ratings[key] = r;
       added++;
+      changed.push(key);
     } else if (Date.parse(r.updatedAt) > Date.parse(existing.updatedAt)) {
       ratings[key] = r;
       updated++;
+      changed.push(key);
     } else {
       kept++;
     }
   }
   saveRatings();
+  cloudSave(changed);
   places.forEach(styleMarker);
   updateView();
 
@@ -1427,6 +1514,331 @@ sheetHandle.addEventListener("touchend", (e) => {
 // Tippen auf die Karte klappt das Panel ein
 map.on("click", () => setSheetOpen(false));
 mobileQuery.addEventListener("change", () => setSheetOpen(false));
+
+
+// ============================================================
+// Anmeldung mit Name + Passwort und gemeinsame Bewertungen (Supabase)
+// ============================================================
+
+const account = {
+  button: document.getElementById("account-btn"),
+  dialog: document.getElementById("login-dialog"),
+  form: document.getElementById("login-form"),
+  title: document.getElementById("login-title"),
+  sub: document.getElementById("login-sub"),
+  error: document.getElementById("login-error"),
+  note: document.getElementById("login-note"),
+  submit: document.getElementById("login-submit"),
+  password2Row: document.getElementById("password2-row"),
+  mode: "login", // oder "register"
+};
+
+// Name → Schein-E-Mail für Supabase („Malte Müller“ → „malte_mueller@…“)
+function usernameToEmail(name) {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/\s+/g, "_");
+  if (!/^[a-z0-9](?:[a-z0-9._-]{1,18}[a-z0-9])$/.test(slug) || slug.includes("..")) return null;
+  return `${slug}@${LOGIN_DOMAIN}`;
+}
+
+function ratingToRow(key, r) {
+  return {
+    user_id: cloud.user.id,
+    place_key: key,
+    place_name: String(r.name || "Unbenannt").slice(0, 200),
+    place_type: r.type,
+    scores: r.scores && typeof r.scores === "object" ? r.scores : {},
+    stars: Math.round(r.stars * 100) / 100,
+    comment: String(r.comment || "").slice(0, 500),
+    visited: r.visited || null,
+  };
+}
+
+// Eigene Bewertungen online speichern (nach dem Speichern im Formular / Import)
+async function cloudSave(keys) {
+  if (!isLoggedIn() || !keys.length) return;
+  const rows = keys.filter((k) => ratings[k]).map((k) => ratingToRow(k, ratings[k]));
+  const { error } = await cloud.client.from("ratings").upsert(rows, { onConflict: "user_id,place_key" });
+  if (error) {
+    console.error("Speichern fehlgeschlagen:", error);
+    showTemporaryError("Die Bewertung konnte nicht online gespeichert werden. Bitte versuch es nochmal.");
+    loadCloudRatings();
+  }
+}
+
+async function cloudDelete(key) {
+  if (!isLoggedIn()) return;
+  const { error } = await cloud.client
+    .from("ratings")
+    .delete()
+    .eq("user_id", cloud.user.id)
+    .eq("place_key", key);
+  if (error) {
+    console.error("Löschen fehlgeschlagen:", error);
+    showTemporaryError("Die Bewertung konnte online nicht gelöscht werden.");
+    loadCloudRatings();
+  }
+}
+
+// Alle Bewertungen laden: eigene → ratings, die der anderen → others
+async function loadCloudRatings() {
+  if (!isLoggedIn()) return;
+  const userId = cloud.user.id;
+  try {
+    const rows = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await cloud.client
+        .from("ratings")
+        .select("user_id, place_key, place_name, place_type, scores, stars, comment, visited, updated_at")
+        .range(from, from + 999);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 1000) break;
+    }
+    const { data: profiles, error } = await cloud.client.from("profiles").select("id, display_name");
+    if (error) throw error;
+    if (cloud.user?.id !== userId) return; // inzwischen abgemeldet
+
+    const names = new Map(profiles.map((p) => [p.id, p.display_name]));
+    const mine = {};
+    others.clear();
+    for (const r of rows) {
+      const entry = {
+        stars: Number(r.stars),
+        scores: r.scores || {},
+        comment: r.comment || "",
+        visited: r.visited || "",
+        name: r.place_name,
+        type: r.place_type,
+        updatedAt: r.updated_at,
+      };
+      if (r.user_id === userId) {
+        mine[r.place_key] = entry;
+      } else {
+        if (!others.has(r.place_key)) others.set(r.place_key, []);
+        others.get(r.place_key).push({ ...entry, userId: r.user_id, author: names.get(r.user_id) || "Unbekannt" });
+      }
+    }
+    ratings = mine;
+    refreshEverything();
+  } catch (err) {
+    console.error("Bewertungen nicht geladen:", err);
+    showTemporaryError("Die gemeinsamen Bewertungen konnten nicht geladen werden.");
+  }
+}
+
+// Marker, Liste, Menü und offenes Popup neu zeichnen
+function refreshEverything() {
+  places.forEach((p) => {
+    p.iconKey = null;
+    styleMarker(p);
+  });
+  updateView();
+  const open = places.get(detail.selectedKey);
+  if (open?.marker.isPopupOpen() && !open.editing) open.marker.getPopup().update();
+}
+
+async function ensureProfile(preferredName) {
+  const { data } = await cloud.client
+    .from("profiles")
+    .select("display_name")
+    .eq("id", cloud.user.id)
+    .maybeSingle();
+  if (data?.display_name) {
+    cloud.displayName = data.display_name;
+    return;
+  }
+  const name = (preferredName || cloud.user.email.split("@")[0]).trim().slice(0, 40);
+  const { error } = await cloud.client.from("profiles").upsert({ id: cloud.user.id, display_name: name });
+  if (error) console.error("Profil nicht angelegt:", error);
+  cloud.displayName = name;
+}
+
+// Bewertungen, die bisher nur in diesem Browser lagen, einmalig ins Konto übernehmen
+async function offerLocalMigration() {
+  const flag = `foodmap-migrated-${cloud.user.id}`;
+  if (localStorage.getItem(flag)) return;
+  localStorage.setItem(flag, "1");
+
+  const local = loadRatings();
+  const missing = Object.keys(local).filter((k) => !ratings[k]);
+  if (!missing.length) return;
+  const n = missing.length;
+  const ok = confirm(
+    `In diesem Browser ${n === 1 ? "ist 1 Bewertung" : `sind ${n} Bewertungen`} gespeichert, ` +
+      `die noch nicht in deinem Konto ${n === 1 ? "ist" : "sind"}.\n\nJetzt in dein Konto übernehmen?`
+  );
+  if (!ok) return;
+  missing.forEach((k) => (ratings[k] = local[k]));
+  await cloudSave(missing);
+  refreshEverything();
+  showSuccess(`${n} Bewertung${n === 1 ? "" : "en"} übernommen.`);
+}
+
+let pendingDisplayName = ""; // Name aus der Registrierung, bis das Profil angelegt ist
+
+async function handleSession(session) {
+  const user = session?.user || null;
+  if ((user?.id || null) === (cloud.user?.id || null)) return; // nur Token erneuert o. Ä.
+  cloud.user = user;
+
+  if (user) {
+    await ensureProfile(pendingDisplayName);
+    pendingDisplayName = "";
+    renderAccount();
+    await loadCloudRatings();
+    await offerLocalMigration();
+  } else {
+    // Abgemeldet: wieder die Bewertungen aus diesem Browser
+    cloud.displayName = "";
+    others.clear();
+    ratings = loadRatings();
+    refreshEverything();
+    renderAccount();
+  }
+}
+
+function renderAccount() {
+  const btn = account.button;
+  btn.hidden = !cloud.client;
+  if (isLoggedIn()) {
+    const name = cloud.displayName || "…";
+    btn.classList.add("logged-in");
+    btn.title = `Angemeldet als ${name} – klicken zum Abmelden`;
+    btn.innerHTML = `
+      <span class="friend-avatar" style="--h:${hueFor(cloud.user.id)}" aria-hidden="true">${escapeHtml(
+        name.slice(0, 1).toUpperCase()
+      )}</span>
+      <span class="account-name">${escapeHtml(name)}</span>`;
+  } else {
+    btn.classList.remove("logged-in");
+    btn.title = "Anmelden, um Bewertungen mit Freunden zu teilen";
+    btn.innerHTML = `
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+      </svg>
+      <span class="account-name">Anmelden</span>`;
+  }
+}
+
+function setLoginMode(mode) {
+  account.mode = mode;
+  const register = mode === "register";
+  account.form.querySelectorAll(".login-tab").forEach((tab) => {
+    const active = tab.dataset.mode === mode;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  account.title.textContent = register ? "Konto erstellen" : "Anmelden";
+  account.sub.textContent = register
+    ? "Such dir einen Namen und ein Passwort aus. Deine Freunde sehen deinen Namen bei deinen Bewertungen."
+    : "Mit deinem Namen und Passwort – auf jedem Gerät.";
+  account.submit.textContent = register ? "Konto erstellen" : "Anmelden";
+  account.password2Row.hidden = !register;
+  account.note.hidden = !register;
+  account.form.password.autocomplete = register ? "new-password" : "current-password";
+  showLoginError("");
+}
+
+function showLoginError(message) {
+  account.error.textContent = message;
+  account.error.hidden = !message;
+}
+
+function openLogin() {
+  account.form.reset();
+  setLoginMode("login");
+  account.dialog.showModal();
+  account.form.username.focus();
+}
+
+account.button.addEventListener("click", async () => {
+  if (!isLoggedIn()) {
+    openLogin();
+    return;
+  }
+  if (!confirm(`Du bist als „${cloud.displayName}“ angemeldet.\n\nAbmelden?`)) return;
+  await cloud.client.auth.signOut();
+});
+
+account.form.querySelectorAll(".login-tab").forEach((tab) => {
+  tab.addEventListener("click", () => setLoginMode(tab.dataset.mode));
+});
+
+document.getElementById("login-cancel").addEventListener("click", () => account.dialog.close());
+
+account.form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = account.form.username.value.trim();
+  const password = account.form.password.value;
+  const email = usernameToEmail(name);
+
+  if (!email) {
+    showLoginError("Der Name muss 3–20 Zeichen lang sein: Buchstaben, Zahlen, Leerzeichen, Punkt, _ oder -.");
+    return;
+  }
+  if (password.length < 6) {
+    showLoginError("Das Passwort muss mindestens 6 Zeichen lang sein.");
+    return;
+  }
+
+  account.submit.disabled = true;
+  showLoginError("");
+  try {
+    if (account.mode === "register") {
+      if (password !== account.form.password2.value) {
+        showLoginError("Die beiden Passwörter stimmen nicht überein.");
+        return;
+      }
+      pendingDisplayName = name;
+      const { data, error } = await cloud.client.auth.signUp({ email, password });
+      if (error) {
+        pendingDisplayName = "";
+        if (/already|registered|exists/i.test(error.message)) showLoginError("Diesen Namen gibt es schon. Bitte wähl einen anderen.");
+        else if (/password/i.test(error.message)) showLoginError("Das Passwort ist zu schwach. Nimm ein längeres.");
+        else showLoginError(`Registrieren ging nicht: ${error.message}`);
+        return;
+      }
+      if (!data.session) {
+        showLoginError("Konto angelegt, aber noch nicht aktiv. (In Supabase muss „Confirm email“ ausgeschaltet sein.)");
+        return;
+      }
+      account.dialog.close();
+      showSuccess(`Willkommen, ${name}!`);
+    } else {
+      const { error } = await cloud.client.auth.signInWithPassword({ email, password });
+      if (error) {
+        showLoginError(
+          /invalid/i.test(error.message) ? "Name oder Passwort ist falsch." : `Anmelden ging nicht: ${error.message}`
+        );
+        return;
+      }
+      account.dialog.close();
+    }
+  } catch (err) {
+    showLoginError("Keine Verbindung zum Server. Bitte versuch es gleich nochmal.");
+    console.error(err);
+  } finally {
+    account.submit.disabled = false;
+  }
+});
+
+// Supabase starten (nur wenn Zugangsdaten eingetragen sind und die Bibliothek geladen ist)
+if (SUPABASE_URL && SUPABASE_KEY && window.supabase) {
+  cloud.client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  // Supabase-Aufrufe nicht direkt im Callback ausführen (sonst kann es hängen bleiben)
+  cloud.client.auth.onAuthStateChange((_event, session) => {
+    setTimeout(() => handleSession(session), 0);
+  });
+}
+renderAccount();
 
 updateView();
 loadPlaces();

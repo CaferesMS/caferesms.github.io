@@ -23,7 +23,47 @@
     </span>
     <h1>Münster <span>Food Map</span></h1>
     <div class="header-stats" id="header-stats" hidden></div>
+    <button type="button" class="account-btn" id="account-btn" hidden></button>
   </header>
+
+  <!-- Anmelden / Registrieren mit Name + Passwort -->
+  <dialog class="login-dialog" id="login-dialog" aria-labelledby="login-title">
+    <form class="login-form" id="login-form" novalidate>
+      <div class="login-logo" aria-hidden="true">☕</div>
+      <h2 id="login-title">Anmelden</h2>
+      <p class="login-sub" id="login-sub">Mit deinem Namen und Passwort – auf jedem Gerät.</p>
+
+      <div class="login-tabs" role="tablist">
+        <button type="button" class="login-tab active" data-mode="login" role="tab" aria-selected="true">Anmelden</button>
+        <button type="button" class="login-tab" data-mode="register" role="tab" aria-selected="false">Neu registrieren</button>
+      </div>
+
+      <label class="login-label">
+        Name
+        <input type="text" name="username" autocomplete="username" maxlength="20" required
+               placeholder="z. B. Malte" autocapitalize="off" spellcheck="false">
+      </label>
+      <label class="login-label">
+        Passwort
+        <input type="password" name="password" autocomplete="current-password" minlength="6" required
+               placeholder="mindestens 6 Zeichen">
+      </label>
+      <label class="login-label" id="password2-row" hidden>
+        Passwort wiederholen
+        <input type="password" name="password2" autocomplete="new-password" minlength="6">
+      </label>
+
+      <p class="login-error" id="login-error" role="alert" hidden></p>
+      <p class="login-note" id="login-note" hidden>
+        Merk dir dein Passwort gut – ohne E-Mail-Adresse kann es nicht zurückgesetzt werden.
+      </p>
+
+      <div class="login-actions">
+        <button type="submit" class="btn btn-primary" id="login-submit">Anmelden</button>
+        <button type="button" class="btn btn-secondary" id="login-cancel">Abbrechen</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="layout">
     <aside class="sidebar" id="sidebar" aria-label="Orte und Filter">
@@ -129,6 +169,10 @@
   <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Supabase: Anmeldung und gemeinsame Bewertungen -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"
+          integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7"
+          crossorigin="anonymous"></script>
   <script src="app.js"></script>
 </body>
 </html>
