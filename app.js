@@ -1016,6 +1016,23 @@ function showPlaces(elements) {
   console.log(`${cafes} Cafés und ${restaurants} Restaurants angezeigt.`);
 }
 
+// Eigene Kopie der Orte (wird nur bei Änderungen neu geschrieben);
+// erst wenn sie über 2 Monate alt ist, zusätzlich Overpass fragen
+const OWN_PLACES_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
+
+async function fetchOwnPlaces() {
+  try {
+    const response = await fetch("places.json", { cache: "no-cache" });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (!Array.isArray(data.elements) || data.elements.length === 0 || !data.savedAt) return null;
+    return data;
+  } catch (err) {
+    console.warn("places.json nicht geladen:", err);
+    return null;
+  }
+}
+
 async function loadPlaces(forceRefresh = false) {
   const cached = readCache();
   const cacheIsFresh =
@@ -1026,6 +1043,21 @@ async function loadPlaces(forceRefresh = false) {
   if (cacheIsFresh && !forceRefresh) {
     setStatus("");
     return;
+  }
+
+  // Zuerst die eigene Kopie (places.json, wird wöchentlich per GitHub Action aktualisiert):
+  // schnell und unabhängig von den oft überlasteten Overpass-Servern
+  if (!cached) setStatus("Lade Cafés und Restaurants …");
+  const own = await fetchOwnPlaces();
+  if (own) {
+    if (!cached || own.savedAt > cached.savedAt) {
+      writeCache(own.elements);
+      showPlaces(own.elements);
+    }
+    if (Date.now() - own.savedAt < OWN_PLACES_MAX_AGE_MS) {
+      setStatus("");
+      return;
+    }
   }
 
   setStatus(
