@@ -333,6 +333,7 @@ function addMarker(element) {
     .on("popupopen", () => selectPlace(place))
     .on("popupclose", () => {
       place.editing = false;
+      place.flipped = false; // beim nächsten Öffnen wieder die Restaurant-Seite
       deselectPlace(place);
     })
     .addTo(layers[type]);
@@ -379,7 +380,67 @@ function othersFor(key) {
 }
 
 function isRatedByAnyone(key) {
-  return !!ratings[key] || othersFor(key).length > 0;
+  return !!ratings[key] || othersFor(key).length > 0 || !!ratings[key + CAFE_SUFFIX] || othersFor(key + CAFE_SUFFIX).length > 0;
+}
+
+// ---------- Restaurant „umdrehen“: zusätzlich als Café bewerten ----------
+// Die Café-Bewertung eines Restaurants hat einen eigenen Schlüssel ("node/123@cafe")
+// und den Typ "cafe". Auf der Karte bleibt der Ort ein Restaurant.
+const CAFE_SUFFIX = "@cafe";
+
+function baseKey(key) {
+  return key.endsWith(CAFE_SUFFIX) ? key.slice(0, -CAFE_SUFFIX.length) : key;
+}
+
+function isCafeSideKey(key) {
+  return key.endsWith(CAFE_SUFFIX);
+}
+
+function canFlip(place) {
+  return place?.type === "restaurant";
+}
+
+// Welche Seite des Ortes gerade gezeigt wird
+function sideKey(place) {
+  return canFlip(place) && place.flipped ? place.key + CAFE_SUFFIX : place.key;
+}
+
+function sideType(place) {
+  return canFlip(place) && place.flipped ? "cafe" : place.type;
+}
+
+// Ort-Daten für die gerade gezeigte Seite (für Lieblingsorte: Schlüssel bleibt der Ort)
+function sideInfo(place) {
+  return { ...place, type: sideType(place) };
+}
+
+function flipButtonHtml(place) {
+  if (!canFlip(place)) return "";
+  const other = place.flipped ? "restaurant" : "cafe";
+  // Punkt am Knopf: auf der anderen Seite gibt es schon Bewertungen
+  const otherKey = place.flipped ? place.key : place.key + CAFE_SUFFIX;
+  const hasRating = !!ratings[otherKey] || othersFor(otherKey).length > 0;
+  return `<button type="button" class="flip-btn${place.flipped ? " flipped" : ""}" data-action="flip" title="Karte umdrehen">
+      <span class="flip-icon" aria-hidden="true">⟲</span>
+      <span>${TYPES[other].icon} Als ${TYPES[other].label} bewerten</span>
+      ${hasRating ? '<span class="flip-dot" title="Hier gibt es schon Bewertungen"></span>' : ""}
+    </button>`;
+}
+
+// Lieblingscafé, das eigentlich ein Restaurant ist → direkt die Café-Seite öffnen
+function cafeSideOf(key) {
+  return key && places.get(key)?.type === "restaurant" ? key + CAFE_SUFFIX : key;
+}
+
+function bindFlipButton(container, place) {
+  const btn = container.querySelector('[data-action="flip"]');
+  if (!btn) return;
+  btn.onclick = () => {
+    place.flipped = !place.flipped;
+    place.editing = false;
+    place.flipAnim = true;
+    refreshPopup(place);
+  };
 }
 
 // Feste Farbe pro Person für das Namens-Kürzel
@@ -505,9 +566,19 @@ function placeSymbol(place) {
   return place?.logo ? logoImg(place) : ICON_SVG[place.type];
 }
 
+// Für den Marker: Restaurant-Bewertung zuerst, sonst die Café-Bewertung des Restaurants
+function markerRating(place) {
+  return ratings[place.key] || ratings[place.key + CAFE_SUFFIX];
+}
+
+function markerFriends(place) {
+  const main = othersFor(place.key);
+  return main.length ? main : othersFor(place.key + CAFE_SUFFIX);
+}
+
 function buildIcon(place) {
-  const rating = ratings[place.key];
-  const friends = othersFor(place.key);
+  const rating = markerRating(place);
+  const friends = markerFriends(place);
   // Eigene Note hat Vorrang; sonst der Durchschnitt der Freunde
   const score = rating ? rating.stars : friends.length ? average(friends.map((r) => r.stars)) : null;
   const label = place.name.startsWith("Unbenannt") ? "" : shortName(place.name);
@@ -536,8 +607,8 @@ function buildIcon(place) {
 
 // Icon nur austauschen, wenn sich etwas Sichtbares geändert hat
 function styleMarker(place) {
-  const rating = ratings[place.key];
-  const friends = othersFor(place.key);
+  const rating = markerRating(place);
+  const friends = markerFriends(place);
   const friendsKey = friends.map((r) => r.stars).join(",");
   const iconKey = `${rating ? `rated-${rating.stars}` : "plain"}|${friendsKey}|${place.logo || ""}`;
   if (place.iconKey === iconKey) return;
@@ -770,17 +841,29 @@ function renderPopup(place) {
   // Tastatureingaben (z. B. Pfeiltasten im Kommentarfeld) nicht an die Karte weitergeben
   L.DomEvent.on(el, "keydown", L.DomEvent.stopPropagation);
 
+  const type = sideType(place);
+  const key = sideKey(place);
+  if (place.flipAnim) {
+    el.classList.add("flip-in"); // kleine Dreh-Animation beim Umdrehen
+    place.flipAnim = false;
+  }
+  el.classList.toggle("is-flipped", !!(canFlip(place) && place.flipped));
+
   el.innerHTML = `
     <strong>${escapeHtml(place.name)}</strong>
-    <span class="popup-type ${place.type}">${TYPES[place.type].icon} ${TYPES[place.type].label}</span>
+    <span class="popup-type-row">
+      <span class="popup-type ${type}">${TYPES[type].icon} ${TYPES[type].label}</span>
+      ${flipButtonHtml(place)}
+    </span>
     ${place.address ? `<div class="popup-address">${escapeHtml(place.address)}</div>` : ""}
     ${place.custom ? `<div class="popup-custom">➕ Hinzugefügt von ${escapeHtml(authorName(place.custom.createdBy))}</div>` : ""}
-    ${favoriteButtonHtml(place, true)}
+    ${favoriteButtonHtml(sideInfo(place), true)}
   `;
-  bindFavoriteButton(el, place);
+  bindFavoriteButton(el, sideInfo(place));
+  bindFlipButton(el, place);
 
-  const rating = ratings[place.key];
-  const community = renderCommunityHtml(place.key);
+  const rating = ratings[key];
+  const community = renderCommunityHtml(key);
   if (rating && !place.editing) {
     el.append(renderRatingView(place, rating));
     if (community) el.insertAdjacentHTML("beforeend", community);
@@ -797,7 +880,7 @@ function renderRatingView(place, rating) {
   view.className = "rating-view" + (place.justSaved ? " just-saved" : "");
   place.justSaved = false;
 
-  const criteriaRows = TYPES[place.type].criteria
+  const criteriaRows = TYPES[sideType(place)].criteria
     .filter((c) => rating.scores?.[c] != null)
     .map(
       (c) => `
@@ -830,17 +913,21 @@ function renderRatingView(place, rating) {
     refreshPopup(place);
   };
   view.querySelector('[data-action="delete"]').onclick = () => {
-    if (!confirm(`Bewertung für „${place.name}“ löschen?`)) return;
-    delete ratings[place.key];
+    const key = sideKey(place);
+    const what = isCafeSideKey(key) ? "Café-Bewertung" : "Bewertung";
+    if (!confirm(`${what} für „${place.name}“ löschen?`)) return;
+    delete ratings[key];
     saveRatings();
-    cloudDelete(place.key);
+    cloudDelete(key);
     refreshPopup(place);
   };
   return view;
 }
 
 function renderRatingForm(place, rating) {
-  const criteria = TYPES[place.type].criteria;
+  const type = sideType(place);
+  const key = sideKey(place);
+  const criteria = TYPES[type].criteria;
 
   // Startwerte: bestehende Einzelnoten, bei alten Bewertungen (nur Gesamtnote) diese übernehmen
   const scores = {};
@@ -851,7 +938,7 @@ function renderRatingForm(place, rating) {
   const form = document.createElement("form");
   form.className = "rating-form";
   form.innerHTML = `
-    <div class="form-label">Deine Bewertung</div>
+    <div class="form-label">${canFlip(place) && place.flipped ? "Deine Bewertung als Café" : "Deine Bewertung"}</div>
     <div class="criteria-input">
       ${criteria
         .map(
@@ -976,17 +1063,17 @@ function renderRatingForm(place, rating) {
   form.onsubmit = (event) => {
     event.preventDefault();
     if (!allRated()) return;
-    ratings[place.key] = {
+    ratings[key] = {
       stars: average(criteria.map((c) => scores[c])), // Gesamtnote
       scores: { ...scores },
       comment: form.comment.value.trim(),
       visited: form.visited.value,
       name: place.name,
-      type: place.type,
+      type,
       updatedAt: new Date().toISOString(),
     };
     saveRatings();
-    cloudSave([place.key]);
+    cloudSave([key]);
     place.editing = false;
     place.justSaved = true; // für die „Gespeichert“-Animation
     refreshPopup(place);
@@ -1131,7 +1218,11 @@ function matchesFilters(entry, filters) {
 function applyFiltersToMap(filters) {
   places.forEach((place) => {
     const layer = layers[place.type];
-    const visible = matchesFilters(place, filters);
+    // Restaurants mit Café-Seite erscheinen auch bei Café-Filtern (z. B. „Bester Kaffee“)
+    const visible =
+      matchesFilters(place, filters) ||
+      (canFlip(place) && !!ratings[place.key + CAFE_SUFFIX] &&
+        matchesFilters({ ...place, key: place.key + CAFE_SUFFIX, type: "cafe" }, filters));
     if (visible && !layer.hasLayer(place.marker)) {
       layer.addLayer(place.marker);
       styleMarker(place); // Tooltip nach erneutem Hinzufügen wiederherstellen
@@ -1166,7 +1257,14 @@ function renderList(filters) {
   } else {
     // Sonst: nur meine Bewertungen (auch wenn der Ort gerade nicht geladen ist)
     entries = Object.entries(ratings)
-      .map(([key, r]) => places.get(key) || { key, name: r.name, type: r.type })
+      .map(([key, r]) => {
+        const place = places.get(baseKey(key));
+        if (isCafeSideKey(key)) {
+          // Café-Bewertung eines Restaurants: eigener Eintrag als Café
+          return { key, name: r.name, type: r.type, logo: place?.logo, cafeSide: true };
+        }
+        return place || { key, name: r.name, type: r.type };
+      })
       .filter((e) => matchesFilters(e, filters));
     ui.title.textContent = `Meine Bewertungen (${entries.length})`;
   }
@@ -1199,9 +1297,9 @@ function renderList(filters) {
   shown.forEach((entry, index) => {
     const rating = ratings[entry.key];
     const score = scoreFor(rating, criterion);
-    const onMap = places.has(entry.key);
+    const onMap = places.has(baseKey(entry.key));
     const isBest = entry.key === bestKey;
-    const meta = [TYPES[entry.type].label];
+    const meta = [entry.cafeSide ? "Café-Seite des Restaurants" : TYPES[entry.type].label];
     if (isBest) meta.unshift(criterion === "overall" ? "Top-Bewertung" : CRITERIA[criterion].best);
     if (rating?.visited) meta.push(formatDate(rating.visited));
     if (!onMap) meta.push("nicht auf der Karte");
@@ -1234,17 +1332,21 @@ function renderList(filters) {
 }
 
 // Karte zum Ort bewegen und Popup öffnen
-function focusPlace(key) {
-  const place = places.get(key);
+// key mit "@cafe" öffnet die Café-Seite eines Restaurants
+function focusPlace(key, keepSide = false) {
+  const place = places.get(baseKey(key));
   if (!place) return;
   const target = place.marker.getLatLng();
   const zoom = Math.max(map.getZoom(), 17);
 
   // Auf dem Handy das Panel einklappen, damit die Karte sichtbar ist
   setSheetOpen(false);
-  const wantsEdit = place.editing; // closePopup setzt den Bearbeiten-Modus zurück
+  // closePopup setzt Bearbeiten-Modus und Seite zurück
+  const wantsEdit = place.editing;
+  const flipped = keepSide ? place.flipped : isCafeSideKey(key);
   map.closePopup();
   place.editing = wantsEdit;
+  place.flipped = flipped;
   map.once("moveend", () => place.marker.openPopup());
   map.flyTo(target, zoom, { duration: 0.6 });
 }
@@ -1341,7 +1443,7 @@ function renderDetail() {
 
 // Ort öffnen (aus Ranking oder Profil); nicht geladene Orte gehen nicht
 function goToPlace(key) {
-  if (places.has(key)) focusPlace(key);
+  if (places.has(baseKey(key))) focusPlace(key);
   else showTemporaryError("Dieser Ort ist gerade nicht auf der Karte geladen.");
 }
 
@@ -1353,7 +1455,8 @@ function allRatingsFor(key) {
 }
 
 function placeInfo(key) {
-  const place = places.get(key);
+  const place = places.get(baseKey(key));
+  if (place && isCafeSideKey(key)) return { ...place, key, type: "cafe", cafeSide: true };
   if (place) return place;
   const any = allRatingsFor(key)[0];
   return any ? { key, name: any.name, type: any.type, address: "" } : null;
@@ -1387,7 +1490,7 @@ function renderRanking() {
           ${miniIcon(e.info)}
           <span class="place-main">
             <span class="place-name">${escapeHtml(e.info.name)}</span>
-            <span class="place-meta">${TYPES[e.info.type].label} · ${e.count} ${e.count === 1 ? "Bewertung" : "Bewertungen"}</span>
+            <span class="place-meta">${e.info.cafeSide ? "Café im Restaurant" : TYPES[e.info.type].label} · ${e.count} ${e.count === 1 ? "Bewertung" : "Bewertungen"}</span>
           </span>
           <span class="place-stars ${scoreTier(e.avg)}">${formatScore(e.avg)}★</span>
         </button>
@@ -1476,7 +1579,7 @@ function renderProfiles() {
             <span class="profile-chevron" aria-hidden="true">›</span>
           </button>
           <div class="profile-favs">
-            ${favLink("☕", "Lieblingscafé", p.fav_cafe, p.fav_cafe_name)}
+            ${favLink("☕", "Lieblingscafé", cafeSideOf(p.fav_cafe), p.fav_cafe_name)}
             ${favLink("🍽️", "Lieblingsrestaurant", p.fav_restaurant, p.fav_restaurant_name)}
           </div>
           ${open ? (ratingRows ? `<ul class="profile-ratings">${ratingRows}</ul>` : '<p class="tab-empty">Noch keine Bewertungen.</p>') : ""}
@@ -1505,12 +1608,16 @@ function renderProfiles() {
 
 // ---------- Reiter „Ort“ ----------
 function renderPlaceTab() {
-  const key = detail.selectedKey || detail.lastKey;
-  const place = key ? places.get(key) : null;
+  const placeKey = detail.selectedKey || detail.lastKey;
+  const place = placeKey ? places.get(placeKey) : null;
+  // Bei einem umgedrehten Restaurant die Café-Seite zeigen
+  const key = place ? sideKey(place) : placeKey;
   const rating = key ? ratings[key] : null;
 
   // Ort (noch) nicht geladen, aber bewertet: Daten aus der Bewertung nehmen
-  const info = place || (rating ? { key, name: rating.name, type: rating.type, address: "" } : null);
+  const info = place
+    ? sideInfo(place)
+    : rating ? { key, name: rating.name, type: rating.type, address: "" } : null;
 
   if (!info) {
     detail.card.innerHTML = `
@@ -1524,7 +1631,7 @@ function renderPlaceTab() {
 
   const type = TYPES[info.type];
   const onMap = place && layers[place.type].hasLayer(place.marker);
-  const isCurrent = detail.selectedKey === key;
+  const isCurrent = detail.selectedKey === placeKey;
 
   const criteriaBars = rating?.scores
     ? type.criteria
@@ -1547,7 +1654,7 @@ function renderPlaceTab() {
         <span class="detail-icon ${info.type}${info.logo ? " has-logo" : ""}" aria-hidden="true">${placeSymbol(info)}</span>
         <div class="detail-title">
           <h2>${escapeHtml(info.name)}</h2>
-          <span class="detail-type">${type.label}</span>
+          <span class="detail-type">${info.type !== place?.type && place ? "Café-Seite des Restaurants" : type.label}</span>
         </div>
       </div>
       ${info.address ? `<p class="detail-address">${escapeHtml(info.address)}</p>` : ""}
@@ -1590,10 +1697,10 @@ function renderPlaceTab() {
   detail.card.querySelector('[data-action="rate"]').onclick = () => {
     place.editing = true;
     if (place.marker.isPopupOpen()) refreshPopup(place);
-    else focusPlace(place.key);
+    else focusPlace(place.key, true);
   };
   const show = detail.card.querySelector('[data-action="show"]');
-  if (show) show.onclick = () => focusPlace(place.key);
+  if (show) show.onclick = () => focusPlace(place.key, true);
 }
 
 [ui.search, ui.cafe, ui.restaurant, ui.onlyRated, ui.minStars, ui.criterion, ui.sort].forEach((el) =>
@@ -1649,13 +1756,14 @@ function exportRatings() {
 const isStarValue = (v) => typeof v === "number" && Number.isInteger(v * 2) && v >= 1 && v <= 5;
 
 // Gültige Orts-Schlüssel: OpenStreetMap-Orte und selbst angelegte Orte
-const PLACE_KEY_PATTERN = /^((node|way|relation)\/\d+|custom\/[0-9a-f-]{36})$/;
+const PLACE_KEY_PATTERN = /^((node|way|relation)\/\d+|custom\/[0-9a-f-]{36})(@cafe)?$/;
 
 // Prüft eine einzelne Bewertung aus der Datei und gibt eine bereinigte Kopie zurück
 // (oder null, wenn sie unbrauchbar ist). So landen keine kaputten Daten im Speicher.
 function cleanImportedRating(key, r) {
   if (!PLACE_KEY_PATTERN.test(key)) return null;
   if (!r || typeof r !== "object" || !TYPES[r.type]) return null;
+  if (isCafeSideKey(key) && r.type !== "cafe") return null; // Café-Seite ist immer ein Café
   if (typeof r.name !== "string" || !r.name.trim()) return null;
 
   const clean = {
@@ -2283,14 +2391,16 @@ function bindCustomPlaceDelete(container, place) {
   const btn = container.querySelector('[data-action="delete-place"]');
   if (!btn || !place) return;
   btn.onclick = async () => {
-    if (othersFor(place.key).length) {
+    const sides = [place.key, place.key + CAFE_SUFFIX];
+    if (sides.some((k) => othersFor(k).length)) {
       showTemporaryError("Diesen Ort haben schon andere bewertet – er kann nicht mehr gelöscht werden.");
       return;
     }
     if (!confirm(`„${place.name}“ wirklich von der Karte löschen?`)) return;
-    if (ratings[place.key]) {
-      delete ratings[place.key];
-      await cloudDelete(place.key);
+    for (const k of sides) {
+      if (!ratings[k]) continue;
+      delete ratings[k];
+      await cloudDelete(k);
     }
     const { error } = await cloud.client.from("custom_places").delete().eq("id", place.custom.id);
     if (error) {
