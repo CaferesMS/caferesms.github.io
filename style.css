@@ -2149,3 +2149,19 @@ textarea {
   background: #fff;
   border: 1px solid var(--border);
 }
+
+/* Rausgezoomt: unbewertete Orte treten zurück, bewertete stechen hervor */
+.place-marker.is-minor .pin {
+  opacity: 0.6;
+  transform: scale(0.72);
+  box-shadow: 0 1px 3px rgba(40, 25, 10, 0.3);
+}
+
+.place-marker.is-minor:hover .pin {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.place-marker.is-minor .pin-label {
+  display: none;
+}

@@ -435,6 +435,7 @@ function styleMarker(place) {
   place.marker.setIcon(buildIcon(place));
   // neues Element: Ausblendung durch das Zoom-Raster wiederherstellen
   place.marker.getElement()?.classList.toggle("is-hidden", !!place.hidden);
+  place.marker.getElement()?.classList.toggle("is-minor", !!place.minor);
   // Bewertete Orte liegen über den anderen
   place.marker.setZIndexOffset(rating ? 1000 : 0);
 }
@@ -580,12 +581,15 @@ updateLabelVisibility();
 // gezeigt. Beim Reinzoomen werden die Felder (in Metern) kleiner, also
 // erscheinen mehr Orte. Ab Zoom 17 sind alle sichtbar.
 // Bewertete Orte und der gerade ausgewählte Ort sind immer sichtbar.
+// Weit rausgezoomt stehen die bewerteten Orte im Vordergrund: unbewertete
+// gibt es dann nur vereinzelt, kleiner und blasser, und nicht direkt neben bewerteten.
 const SHOW_ALL_ZOOM = 17;
-const CELL_SIZE = { 12: 90, 13: 72, 14: 58, 15: 44, 16: 32 }; // Feldgröße in Bildschirmpixeln
+const CELL_SIZE = { 12: 220, 13: 160, 14: 90, 15: 50, 16: 34 }; // Feldgröße in Bildschirmpixeln
+const RATED_FOCUS_ZOOM = 14; // bis zu dieser Zoomstufe: Fokus auf bewertete Orte
 
 function cellSizeFor(zoom) {
   if (zoom >= SHOW_ALL_ZOOM) return 0;
-  return CELL_SIZE[Math.round(zoom)] || 110; // noch weiter raus: sehr große Felder
+  return CELL_SIZE[Math.round(zoom)] || 280; // noch weiter raus: sehr große Felder
 }
 
 // Feste Reihenfolge pro Ort, damit beim Verschieben nichts flackert
@@ -605,6 +609,7 @@ function priority(place) {
 function declutterMarkers() {
   const zoom = map.getZoom();
   const cell = cellSizeFor(zoom);
+  const ratedFocus = zoom <= RATED_FOCUS_ZOOM;
   const taken = new Set();
 
   const onMap = [...places.values()].filter((p) => layers[p.type].hasLayer(p.marker));
@@ -612,16 +617,24 @@ function declutterMarkers() {
 
   for (const place of onMap) {
     let show = true;
+    const always = priority(place) > 4e9; // bewertet oder ausgewählt
     if (cell) {
       // Raster in Weltkoordinaten: bleibt beim Verschieben der Karte gleich
       const pt = map.project(place.marker.getLatLng(), zoom);
-      const id = `${Math.floor(pt.x / cell)}:${Math.floor(pt.y / cell)}`;
-      const always = priority(place) > 4e9;
-      if (taken.has(id) && !always) show = false;
-      taken.add(id);
+      const cx = Math.floor(pt.x / cell);
+      const cy = Math.floor(pt.y / cell);
+      if (taken.has(`${cx}:${cy}`) && !always) show = false;
+      taken.add(`${cx}:${cy}`);
+      // Rausgezoomt: auch die Nachbarfelder freihalten, damit bewertete Orte herausstechen
+      if (always && ratedFocus) {
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) taken.add(`${cx + dx}:${cy + dy}`);
+      }
     }
     place.hidden = !show;
-    place.marker.getElement()?.classList.toggle("is-hidden", !show);
+    const el = place.marker.getElement();
+    el?.classList.toggle("is-hidden", !show);
+    place.minor = ratedFocus && !always;
+    el?.classList.toggle("is-minor", place.minor);
   }
   loadVisibleLogos();
 }
