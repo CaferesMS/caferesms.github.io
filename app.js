@@ -88,6 +88,30 @@ const LocateControl = L.Control.extend({
 });
 const locateControl = new LocateControl().addTo(map);
 
+// „Ort hinzufügen“-Button: eigenes Café/Restaurant auf der Karte anlegen
+const AddPlaceControl = L.Control.extend({
+  options: { position: "topleft" },
+  onAdd() {
+    const bar = L.DomUtil.create("div", "leaflet-bar add-place-bar");
+    const btn = L.DomUtil.create("a", "add-place-btn", bar);
+    btn.href = "#";
+    btn.title = "Neues Café oder Restaurant hinzufügen";
+    btn.setAttribute("role", "button");
+    btn.setAttribute("aria-label", "Neuen Ort hinzufügen");
+    btn.innerHTML = `
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+           stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
+    L.DomEvent.disableClickPropagation(bar);
+    L.DomEvent.on(btn, "click", (event) => {
+      L.DomEvent.preventDefault(event);
+      startAddPlace();
+    });
+    this.button = btn;
+    return bar;
+  },
+});
+const addPlaceControl = new AddPlaceControl().addTo(map);
+
 let userMarker = null;
 let userAccuracy = null;
 
@@ -304,7 +328,7 @@ function addMarker(element) {
       // Desktop: links Platz für die schwebende Seitenleiste lassen
       autoPanPaddingTopLeft: [isMobile() ? 16 : 380, 16],
       // Desktop: rechts Platz für das Detail-Menü lassen
-      autoPanPaddingBottomRight: [isMobile() ? 16 : 340, isMobile() ? 170 : 16],
+      autoPanPaddingBottomRight: [isMobile() ? 16 : 360, isMobile() ? 170 : 16],
     })
     .on("popupopen", () => selectPlace(place))
     .on("popupclose", () => {
@@ -316,6 +340,7 @@ function addMarker(element) {
   place.rank = rankOf(place.key);
   places.set(place.key, place);
   styleMarker(place);
+  return place;
 }
 
 // ---------- Bewertungen ----------
@@ -341,6 +366,8 @@ function saveRatings() {
 
 // ---------- Bewertungen der anderen ----------
 const others = new Map(); // "node/123" -> [{ userId, author, stars, scores, comment, visited, updatedAt }]
+const profilesById = new Map(); // user id -> { id, display_name, fav_cafe, fav_cafe_name, ... }
+let customPlaces = []; // selbst angelegte Orte aus der Datenbank
 const cloud = { client: null, user: null, displayName: "" };
 
 function isLoggedIn() {
@@ -404,9 +431,17 @@ function formatDate(iso) {
   return `${d}.${m}.${y}`;
 }
 
+// Sterne als HTML, auf halbe Sterne gerundet: 3,5 → ★★★⯪☆
 function starString(stars) {
-  const full = Math.round(stars);
-  return "★".repeat(full) + "☆".repeat(5 - full);
+  const rounded = Math.round(stars * 2) / 2;
+  const full = Math.floor(rounded);
+  const half = rounded - full === 0.5;
+  return "★".repeat(full) + (half ? '<span class="star-half">☆</span>' : "") + "☆".repeat(5 - full - (half ? 1 : 0));
+}
+
+// Einzelnote anzeigen: 4 → "4", 4.5 → "4,5"
+function formatStarValue(value) {
+  return Number.isInteger(value) ? String(value) : formatScore(value);
 }
 
 // 4.333 -> "4,3"
@@ -739,7 +774,10 @@ function renderPopup(place) {
     <strong>${escapeHtml(place.name)}</strong>
     <span class="popup-type ${place.type}">${TYPES[place.type].icon} ${TYPES[place.type].label}</span>
     ${place.address ? `<div class="popup-address">${escapeHtml(place.address)}</div>` : ""}
+    ${place.custom ? `<div class="popup-custom">➕ Hinzugefügt von ${escapeHtml(authorName(place.custom.createdBy))}</div>` : ""}
+    ${favoriteButtonHtml(place, true)}
   `;
+  bindFavoriteButton(el, place);
 
   const rating = ratings[place.key];
   const community = renderCommunityHtml(place.key);
@@ -835,6 +873,7 @@ function renderRatingForm(place, rating) {
         )
         .join("")}
     </div>
+    <div class="half-hint">Halber Stern: länger auf den Stern zeigen – am Handy gedrückt halten.</div>
     <div class="overall-preview" aria-live="polite"></div>
     <label class="form-label">
       Kommentar <span class="optional">(optional)</span>
@@ -863,7 +902,8 @@ function renderRatingForm(place, rating) {
       row.querySelectorAll(".star").forEach((btn) => {
         const n = Number(btn.dataset.value);
         btn.classList.toggle("active", n <= value);
-        btn.setAttribute("aria-checked", String(n === value));
+        btn.classList.toggle("half", n - 0.5 === value);
+        btn.setAttribute("aria-checked", String(n === Math.ceil(value)));
       });
     });
     saveButton.disabled = !allRated();
@@ -872,18 +912,63 @@ function renderRatingForm(place, rating) {
       : `Bitte alle ${criteria.length} Kriterien bewerten.`;
   }
 
+  // Halbe Sterne: mit der Maus etwas länger auf einem Stern bleiben (er wird dann halb
+  // gefüllt angezeigt) und klicken – am Handy den Stern gedrückt halten.
+  const HALF_DELAY_MS = 550;
+
+  function setScore(row, value) {
+    scores[row.dataset.criterion] = value;
+    updateStars();
+    // Sterne nacheinander „aufploppen“ lassen
+    row.querySelectorAll(".star.active, .star.half").forEach((star, i) => {
+      restartAnimation(star, "pop");
+      star.style.animationDelay = `${i * 40}ms`;
+    });
+    restartAnimation(preview, "bump");
+  }
+
   form.querySelectorAll(".criterion-input").forEach((row) => {
     row.querySelectorAll(".star").forEach((btn) => {
-      btn.onclick = () => {
-        scores[row.dataset.criterion] = Number(btn.dataset.value);
-        updateStars();
-        // Sterne nacheinander „aufploppen“ lassen
-        row.querySelectorAll(".star.active").forEach((star, i) => {
-          restartAnimation(star, "pop");
-          star.style.animationDelay = `${i * 40}ms`;
-        });
-        restartAnimation(preview, "bump");
+      const n = Number(btn.dataset.value);
+      let hoverTimer;
+      let pressTimer;
+      let longPressed = false;
+
+      const disarm = () => {
+        clearTimeout(hoverTimer);
+        btn.classList.remove("half-armed");
       };
+
+      btn.addEventListener("pointerenter", (e) => {
+        if (e.pointerType !== "mouse" || n === 1) return;
+        hoverTimer = setTimeout(() => btn.classList.add("half-armed"), HALF_DELAY_MS);
+      });
+      btn.addEventListener("pointerleave", disarm);
+
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" || n === 1) return;
+        longPressed = false;
+        pressTimer = setTimeout(() => {
+          longPressed = true;
+          setScore(row, n - 0.5);
+          navigator.vibrate?.(15);
+        }, HALF_DELAY_MS);
+      });
+      ["pointerup", "pointercancel"].forEach((type) =>
+        btn.addEventListener(type, () => clearTimeout(pressTimer))
+      );
+      // Langes Drücken soll kein Kontextmenü öffnen
+      btn.addEventListener("contextmenu", (e) => e.preventDefault());
+
+      btn.addEventListener("click", () => {
+        if (longPressed) {
+          longPressed = false; // Klick nach langem Drücken ignorieren
+          return;
+        }
+        const half = btn.classList.contains("half-armed");
+        disarm();
+        setScore(row, half ? n - 0.5 : n);
+      });
     });
   });
   updateStars();
@@ -923,6 +1008,7 @@ function showPlaces(elements) {
   places.clear();
   brandsReady = fetchBrandLogos(elements);
   elements.forEach(addMarker);
+  customPlaces.forEach(addCustomMarker); // selbst angelegte Orte wieder dazu
   updateView();
 
   const cafes = layers.cafe.getLayers().length;
@@ -1169,6 +1255,9 @@ const detail = {
   card: document.getElementById("detail-card"),
   selectedKey: null, // Ort, dessen Popup gerade offen ist
   lastKey: localStorage.getItem(LAST_PLACE_KEY), // zuletzt ausgewählter Ort
+  tab: "place", // "place" | "ranking" | "profiles"
+  rankType: "all", // Ranking-Filter: "all" | "cafe" | "restaurant"
+  openProfile: null, // aufgeklapptes Profil (user id)
 };
 
 function setDetailOpen(open) {
@@ -1177,11 +1266,26 @@ function setDetailOpen(open) {
   detail.toggle.title = open ? "Menü einklappen" : "Menü ausklappen";
 }
 
+function setDetailTab(tab) {
+  detail.tab = tab;
+  detail.panel.querySelectorAll(".panel-tab").forEach((btn) => {
+    const active = btn.dataset.tab === tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  detail.card.parentElement.scrollTop = 0;
+  renderDetail();
+}
+
+detail.panel.querySelectorAll(".panel-tab").forEach((btn) => {
+  btn.addEventListener("click", () => setDetailTab(btn.dataset.tab));
+});
+
 function selectPlace(place) {
   detail.selectedKey = place.key;
   detail.lastKey = place.key;
   localStorage.setItem(LAST_PLACE_KEY, place.key);
-  renderDetail();
+  setDetailTab("place");
   // Auf dem Handy verdeckt das Menü sonst das Popup: dort nur auf Wunsch ausklappen
   if (!isMobile()) setDetailOpen(true);
 }
@@ -1189,7 +1293,9 @@ function selectPlace(place) {
 function deselectPlace(place) {
   if (detail.selectedKey !== place.key) return;
   detail.selectedKey = null;
-  setDetailOpen(false); // nichts ausgewählt → einklappen
+  // nichts ausgewählt → einklappen (aber nicht, wenn gerade Ranking/Profile angeschaut werden)
+  if (detail.tab === "place") setDetailOpen(false);
+  else renderDetail();
 }
 
 detail.toggle.addEventListener("click", () => {
@@ -1199,6 +1305,177 @@ detail.toggle.addEventListener("click", () => {
 });
 
 function renderDetail() {
+  if (detail.tab === "ranking") return renderRanking();
+  if (detail.tab === "profiles") return renderProfiles();
+  renderPlaceTab();
+}
+
+// Ort öffnen (aus Ranking oder Profil); nicht geladene Orte gehen nicht
+function goToPlace(key) {
+  if (places.has(key)) focusPlace(key);
+  else showTemporaryError("Dieser Ort ist gerade nicht auf der Karte geladen.");
+}
+
+// Alle Bewertungen eines Ortes: eigene + die der anderen
+function allRatingsFor(key) {
+  const list = othersFor(key).map((r) => ({ ...r }));
+  if (ratings[key]) list.push({ ...ratings[key], userId: cloud.user?.id || "me", author: cloud.displayName || "Du", mine: true });
+  return list;
+}
+
+function placeInfo(key) {
+  const place = places.get(key);
+  if (place) return place;
+  const any = allRatingsFor(key)[0];
+  return any ? { key, name: any.name, type: any.type, address: "" } : null;
+}
+
+function miniIcon(info) {
+  return `<span class="place-icon ${info.type}${info.logo ? " has-logo" : ""}" aria-hidden="true">${
+    info.logo ? logoImg(info) : TYPES[info.type].icon
+  }</span>`;
+}
+
+// ---------- Reiter „Ranking“: alle bewerteten Orte nach Durchschnitt ----------
+function renderRanking() {
+  const keys = new Set([...Object.keys(ratings), ...others.keys()]);
+  const entries = [...keys]
+    .map((key) => {
+      const list = allRatingsFor(key);
+      const info = placeInfo(key);
+      return info && list.length ? { key, info, avg: average(list.map((r) => r.stars)), count: list.length } : null;
+    })
+    .filter((e) => e && (detail.rankType === "all" || e.info.type === detail.rankType))
+    .sort((a, b) => b.avg - a.avg || b.count - a.count || a.info.name.localeCompare(b.info.name, "de"));
+
+  const medals = ["🥇", "🥈", "🥉"];
+  const rows = entries
+    .map(
+      (e, i) => `
+      <li>
+        <button type="button" class="rank-item${i < 3 ? " top" : ""}" data-key="${escapeHtml(e.key)}">
+          <span class="rank-pos">${medals[i] || i + 1}</span>
+          ${miniIcon(e.info)}
+          <span class="place-main">
+            <span class="place-name">${escapeHtml(e.info.name)}</span>
+            <span class="place-meta">${TYPES[e.info.type].label} · ${e.count} ${e.count === 1 ? "Bewertung" : "Bewertungen"}</span>
+          </span>
+          <span class="place-stars ${scoreTier(e.avg)}">${formatScore(e.avg)}★</span>
+        </button>
+      </li>`
+    )
+    .join("");
+
+  const seg = (value, label) =>
+    `<button type="button" class="seg-btn${detail.rankType === value ? " active" : ""}" data-rank="${value}">${label}</button>`;
+
+  detail.card.innerHTML = `
+    <div class="tab-head">
+      <h2>Ranking</h2>
+      <p>${isLoggedIn() ? "Durchschnitt aller Bewertungen von dir und deinen Freunden." : "Deine Bewertungen. Melde dich an, um auch die deiner Freunde zu sehen."}</p>
+    </div>
+    <div class="seg">${seg("all", "Alle")}${seg("cafe", "☕ Cafés")}${seg("restaurant", "🍽️ Restaurants")}</div>
+    ${rows ? `<ol class="rank-list">${rows}</ol>` : `<p class="tab-empty">Noch keine Bewertungen.</p>`}`;
+
+  detail.card.querySelectorAll("[data-rank]").forEach((btn) => {
+    btn.onclick = () => {
+      detail.rankType = btn.dataset.rank;
+      renderRanking();
+    };
+  });
+  detail.card.querySelectorAll(".rank-item").forEach((btn) => {
+    btn.onclick = () => goToPlace(btn.dataset.key);
+  });
+}
+
+// ---------- Reiter „Profile“: alle angemeldeten Nutzer ----------
+function renderProfiles() {
+  if (!isLoggedIn()) {
+    detail.card.innerHTML = `
+      <div class="tab-head">
+        <h2>Profile</h2>
+        <p>Melde dich an, um die Profile deiner Freunde, ihre Bewertungen und Lieblingsorte zu sehen.</p>
+      </div>
+      <div class="detail-actions"><button type="button" class="btn btn-primary" data-action="login">Anmelden</button></div>`;
+    detail.card.querySelector('[data-action="login"]').onclick = openLogin;
+    return;
+  }
+
+  // Bewertungen pro Person sammeln
+  const byUser = new Map();
+  const addTo = (userId, key, r) => {
+    if (!byUser.has(userId)) byUser.set(userId, []);
+    byUser.get(userId).push({ key, ...r });
+  };
+  Object.entries(ratings).forEach(([key, r]) => addTo(cloud.user.id, key, r));
+  others.forEach((list, key) => list.forEach((r) => addTo(r.userId, key, r)));
+
+  const people = [...profilesById.values()].sort((a, b) => {
+    if (a.id === cloud.user.id) return -1;
+    if (b.id === cloud.user.id) return 1;
+    return (byUser.get(b.id)?.length || 0) - (byUser.get(a.id)?.length || 0) || a.display_name.localeCompare(b.display_name, "de");
+  });
+
+  const favLink = (icon, label, key, name) =>
+    key
+      ? `<button type="button" class="fav-link" data-key="${escapeHtml(key)}">${icon} <span><small>${label}</small>${escapeHtml(name || "?")}</span></button>`
+      : `<span class="fav-link empty">${icon} <span><small>${label}</small>noch keins</span></span>`;
+
+  const cards = people
+    .map((p) => {
+      const list = (byUser.get(p.id) || []).sort((a, b) => b.stars - a.stars);
+      const isMe = p.id === cloud.user.id;
+      const open = detail.openProfile === p.id;
+      const avg = list.length ? formatScore(average(list.map((r) => r.stars))) : "–";
+      const ratingRows = list
+        .map(
+          (r) => `
+          <li><button type="button" class="profile-rating" data-key="${escapeHtml(r.key)}">
+            <span>${TYPES[r.type]?.icon || ""} ${escapeHtml(r.name)}</span>
+            <span class="place-stars ${scoreTier(r.stars)}">${formatScore(r.stars)}★</span>
+          </button></li>`
+        )
+        .join("");
+      return `
+        <li class="profile-card${isMe ? " me" : ""}${open ? " open" : ""}">
+          <button type="button" class="profile-head" data-profile="${p.id}" aria-expanded="${open}">
+            <span class="friend-avatar big" style="--h:${hueFor(p.id)}" aria-hidden="true">${escapeHtml(p.display_name.slice(0, 1).toUpperCase())}</span>
+            <span class="place-main">
+              <span class="place-name">${escapeHtml(p.display_name)}${isMe ? ' <span class="me-badge">Du</span>' : ""}</span>
+              <span class="place-meta">${list.length} ${list.length === 1 ? "Bewertung" : "Bewertungen"} · Ø ${avg}</span>
+            </span>
+            <span class="profile-chevron" aria-hidden="true">›</span>
+          </button>
+          <div class="profile-favs">
+            ${favLink("☕", "Lieblingscafé", p.fav_cafe, p.fav_cafe_name)}
+            ${favLink("🍽️", "Lieblingsrestaurant", p.fav_restaurant, p.fav_restaurant_name)}
+          </div>
+          ${open ? (ratingRows ? `<ul class="profile-ratings">${ratingRows}</ul>` : '<p class="tab-empty">Noch keine Bewertungen.</p>') : ""}
+        </li>`;
+    })
+    .join("");
+
+  detail.card.innerHTML = `
+    <div class="tab-head">
+      <h2>Profile</h2>
+      <p>${people.length} ${people.length === 1 ? "Person" : "Personen"} dabei. Klick auf ein Profil für alle Bewertungen.</p>
+    </div>
+    <ul class="profile-list">${cards}</ul>
+    <p class="detail-hint">Dein Lieblingscafé oder -restaurant legst du im Reiter „Ort“ fest.</p>`;
+
+  detail.card.querySelectorAll("[data-profile]").forEach((btn) => {
+    btn.onclick = () => {
+      detail.openProfile = detail.openProfile === btn.dataset.profile ? null : btn.dataset.profile;
+      renderProfiles();
+    };
+  });
+  detail.card.querySelectorAll(".fav-link[data-key], .profile-rating").forEach((btn) => {
+    btn.onclick = () => goToPlace(btn.dataset.key);
+  });
+}
+
+// ---------- Reiter „Ort“ ----------
+function renderPlaceTab() {
   const key = detail.selectedKey || detail.lastKey;
   const place = key ? places.get(key) : null;
   const rating = key ? ratings[key] : null;
@@ -1228,7 +1505,7 @@ function renderDetail() {
             <div class="bar-row c-${c}">
               <span class="bar-label">${CRITERIA[c].label}</span>
               <span class="bar" aria-hidden="true"><i style="--w:${value * 20}%"></i></span>
-              <span class="bar-value" aria-label="${value} von 5">${value}</span>
+              <span class="bar-value" aria-label="${formatStarValue(value)} von 5">${formatStarValue(value)}</span>
             </div>`;
         })
         .join("")
@@ -1275,8 +1552,12 @@ function renderDetail() {
       }
     </div>
     ${place && !onMap ? '<p class="detail-hint">Durch die Filter gerade ausgeblendet.</p>' : ""}
+    ${favoriteButtonHtml(info)}
+    ${place?.custom ? customPlaceInfoHtml(place) : ""}
   `;
 
+  bindFavoriteButton(detail.card, info);
+  bindCustomPlaceDelete(detail.card, place);
   detail.card.querySelector('[data-action="rate"]').onclick = () => {
     place.editing = true;
     if (place.marker.isPopupOpen()) refreshPopup(place);
@@ -1335,12 +1616,16 @@ function exportRatings() {
   showSuccess(`${count} Bewertung${count === 1 ? "" : "en"} exportiert.`);
 }
 
-const isStarValue = (v) => Number.isInteger(v) && v >= 1 && v <= 5;
+// 1 bis 5, auch halbe Sterne (z. B. 3,5)
+const isStarValue = (v) => typeof v === "number" && Number.isInteger(v * 2) && v >= 1 && v <= 5;
+
+// Gültige Orts-Schlüssel: OpenStreetMap-Orte und selbst angelegte Orte
+const PLACE_KEY_PATTERN = /^((node|way|relation)\/\d+|custom\/[0-9a-f-]{36})$/;
 
 // Prüft eine einzelne Bewertung aus der Datei und gibt eine bereinigte Kopie zurück
 // (oder null, wenn sie unbrauchbar ist). So landen keine kaputten Daten im Speicher.
 function cleanImportedRating(key, r) {
-  if (!/^(node|way|relation)\/\d+$/.test(key)) return null;
+  if (!PLACE_KEY_PATTERN.test(key)) return null;
   if (!r || typeof r !== "object" || !TYPES[r.type]) return null;
   if (typeof r.name !== "string" || !r.name.trim()) return null;
 
@@ -1601,9 +1886,21 @@ async function loadCloudRatings() {
       rows.push(...data);
       if (data.length < 1000) break;
     }
-    const { data: profiles, error } = await cloud.client.from("profiles").select("id, display_name");
+    // "*": funktioniert auch, wenn die Lieblingsort-Spalten noch nicht angelegt sind
+    const { data: profiles, error } = await cloud.client.from("profiles").select("*");
     if (error) throw error;
+    // Selbst angelegte Orte (Tabelle fehlt evtl. noch → dann einfach keine)
+    const { data: custom, error: customError } = await cloud.client
+      .from("custom_places")
+      .select("id, created_by, name, place_type, lat, lon, address");
+    if (customError) console.warn("Eigene Orte nicht geladen:", customError.message);
     if (cloud.user?.id !== userId) return; // inzwischen abgemeldet
+
+    profilesById.clear();
+    profiles.forEach((p) => profilesById.set(p.id, p));
+    const me = profilesById.get(userId);
+    if (me?.display_name) cloud.displayName = me.display_name;
+    syncCustomPlaces(custom || []);
 
     const names = new Map(profiles.map((p) => [p.id, p.display_name]));
     const mine = {};
@@ -1698,6 +1995,8 @@ async function handleSession(session) {
     // Abgemeldet: wieder die Bewertungen aus diesem Browser
     cloud.displayName = "";
     others.clear();
+    profilesById.clear();
+    syncCustomPlaces([]); // eigene Orte sieht man nur angemeldet
     ratings = loadRatings();
     refreshEverything();
     renderAccount();
@@ -1829,6 +2128,280 @@ account.form.addEventListener("submit", async (event) => {
     account.submit.disabled = false;
   }
 });
+
+// ---------- Lieblingscafé / Lieblingsrestaurant ----------
+
+function authorName(userId) {
+  if (userId === cloud.user?.id) return "dir";
+  return profilesById.get(userId)?.display_name || "jemandem";
+}
+
+function myProfile() {
+  return isLoggedIn() ? profilesById.get(cloud.user.id) : null;
+}
+
+function isMyFavorite(info) {
+  const p = myProfile();
+  return !!p && p[`fav_${info.type}`] === info.key;
+}
+
+// Wer hat diesen Ort als Liebling? (Namen)
+function favoriteFans(info) {
+  return [...profilesById.values()]
+    .filter((p) => p[`fav_${info.type}`] === info.key)
+    .map((p) => (p.id === cloud.user?.id ? "dir" : p.display_name));
+}
+
+function favoriteButtonHtml(info, compact = false) {
+  if (!isLoggedIn() || !info) return "";
+  const fav = isMyFavorite(info);
+  const label = info.type === "cafe" ? "Lieblingscafé" : "Lieblingsrestaurant";
+  const fans = favoriteFans(info);
+  const fansText = fans.length ? `<span class="fav-fans">❤️ ${fans.length === 1 ? "Liebling von" : "Liebling von"} ${escapeHtml(fans.join(", "))}</span>` : "";
+  return `
+    <div class="fav-row${compact ? " compact" : ""}">
+      <button type="button" class="fav-btn${fav ? " is-fav" : ""}" data-action="favorite" aria-pressed="${fav}">
+        <span class="fav-heart" aria-hidden="true">${fav ? "❤️" : "🤍"}</span>
+        ${fav ? `Dein ${label}` : `Als ${label} wählen`}
+      </button>
+      ${compact ? "" : fansText}
+    </div>`;
+}
+
+function bindFavoriteButton(container, info) {
+  const btn = container.querySelector('[data-action="favorite"]');
+  if (btn && info) btn.onclick = () => toggleFavorite(info, btn);
+}
+
+async function toggleFavorite(info, btn) {
+  const p = myProfile();
+  if (!p) return;
+  const fav = isMyFavorite(info);
+  const update = {
+    [`fav_${info.type}`]: fav ? null : info.key,
+    [`fav_${info.type}_name`]: fav ? null : info.name,
+  };
+  btn.disabled = true;
+  const { error } = await cloud.client.from("profiles").update(update).eq("id", cloud.user.id);
+  if (error) {
+    btn.disabled = false;
+    console.error("Lieblingsort nicht gespeichert:", error);
+    showTemporaryError(
+      /column/i.test(error.message)
+        ? "Lieblingsorte gehen erst, wenn das Datenbank-Update ausgeführt wurde."
+        : "Der Lieblingsort konnte nicht gespeichert werden."
+    );
+    return;
+  }
+  Object.assign(p, update);
+  if (!fav) showSuccess(`${info.name} ist jetzt dein ${info.type === "cafe" ? "Lieblingscafé" : "Lieblingsrestaurant"} ❤️`);
+  // Popup und Menü neu zeichnen, wenn der Klick fertig ist
+  setTimeout(() => {
+    const place = places.get(info.key);
+    if (place?.marker.isPopupOpen()) place.marker.getPopup().update();
+    renderDetail();
+  }, 0);
+}
+
+// ---------- Eigene Orte anlegen ----------
+
+function customElement(row) {
+  return {
+    type: "custom",
+    id: row.id,
+    lat: row.lat,
+    lon: row.lon,
+    tags: { amenity: row.place_type, name: row.name },
+  };
+}
+
+function addCustomMarker(row) {
+  const key = `custom/${row.id}`;
+  if (places.has(key)) return places.get(key);
+  const place = addMarker(customElement(row));
+  if (!place) return null;
+  place.address = row.address || "";
+  place.custom = { id: row.id, createdBy: row.created_by };
+  return place;
+}
+
+function removeCustomMarker(key) {
+  const place = places.get(key);
+  if (!place) return;
+  place.marker.closePopup();
+  layers[place.type].removeLayer(place.marker);
+  places.delete(key);
+}
+
+// Marker an die Liste aus der Datenbank anpassen
+function syncCustomPlaces(rows) {
+  const keep = new Set(rows.map((r) => `custom/${r.id}`));
+  [...places.keys()].filter((k) => k.startsWith("custom/") && !keep.has(k)).forEach(removeCustomMarker);
+  customPlaces = rows;
+  rows.forEach(addCustomMarker);
+}
+
+function customPlaceInfoHtml(place) {
+  const mine = place.custom.createdBy === cloud.user?.id;
+  return `
+    <div class="custom-info">
+      <span>➕ Selbst angelegt von ${escapeHtml(authorName(place.custom.createdBy))}</span>
+      ${mine ? '<button type="button" class="btn btn-danger btn-small" data-action="delete-place">Ort löschen</button>' : ""}
+    </div>`;
+}
+
+function bindCustomPlaceDelete(container, place) {
+  const btn = container.querySelector('[data-action="delete-place"]');
+  if (!btn || !place) return;
+  btn.onclick = async () => {
+    if (othersFor(place.key).length) {
+      showTemporaryError("Diesen Ort haben schon andere bewertet – er kann nicht mehr gelöscht werden.");
+      return;
+    }
+    if (!confirm(`„${place.name}“ wirklich von der Karte löschen?`)) return;
+    if (ratings[place.key]) {
+      delete ratings[place.key];
+      await cloudDelete(place.key);
+    }
+    const { error } = await cloud.client.from("custom_places").delete().eq("id", place.custom.id);
+    if (error) {
+      console.error(error);
+      showTemporaryError("Der Ort konnte nicht gelöscht werden.");
+      return;
+    }
+    customPlaces = customPlaces.filter((r) => r.id !== place.custom.id);
+    removeCustomMarker(place.key);
+    detail.lastKey = null;
+    refreshEverything();
+    showSuccess("Ort gelöscht.");
+  };
+}
+
+let addMode = null; // { popup } während man einen Ort anlegt
+
+function startAddPlace() {
+  if (!cloud.client) {
+    showTemporaryError("Eigene Orte gehen nur mit Anmeldung.");
+    return;
+  }
+  if (!isLoggedIn()) {
+    openLogin();
+    showLoginError("Melde dich an, um einen neuen Ort hinzuzufügen.");
+    return;
+  }
+  if (addMode) return cancelAddPlace();
+  addMode = {};
+  map.closePopup();
+  setSheetOpen(false);
+  map.getContainer().classList.add("adding-place");
+  addPlaceControl.button.classList.add("active");
+  setStatus("Tippe auf die Karte, wo der neue Ort liegt.", false, null);
+  const status = document.getElementById("status");
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "retry";
+  cancel.textContent = "Abbrechen";
+  cancel.onclick = cancelAddPlace;
+  status.append(cancel);
+  map.once("click", onAddPlaceClick);
+}
+
+function cancelAddPlace() {
+  if (!addMode) return;
+  map.off("click", onAddPlaceClick);
+  addMode.popup?.remove();
+  addMode = null;
+  map.getContainer().classList.remove("adding-place");
+  addPlaceControl.button.classList.remove("active");
+  setStatus("");
+}
+
+function onAddPlaceClick(event) {
+  if (!addMode) return;
+  const { lat, lng } = event.latlng;
+  const [south, west, north, east] = MUENSTER_BBOX;
+  if (lat < south || lat > north || lng < west || lng > east) {
+    showTemporaryError("Bitte einen Ort im Stadtgebiet Münster wählen.");
+    map.once("click", onAddPlaceClick);
+    return;
+  }
+  map.getContainer().classList.remove("adding-place");
+  setStatus("");
+
+  const form = document.createElement("form");
+  form.className = "add-place-form";
+  form.innerHTML = `
+    <strong>Neuer Ort</strong>
+    <label class="form-label">Name
+      <input type="text" name="name" maxlength="100" required placeholder="z. B. Café Sonnenschein">
+    </label>
+    <div class="form-label">Art</div>
+    <div class="type-choice">
+      <label><input type="radio" name="type" value="cafe" checked> ☕ Café</label>
+      <label><input type="radio" name="type" value="restaurant"> 🍽️ Restaurant</label>
+    </div>
+    <label class="form-label">Adresse <span class="optional">(optional)</span>
+      <input type="text" name="address" maxlength="200" placeholder="Straße Nr., PLZ Ort">
+    </label>
+    <p class="login-error" hidden></p>
+    <div class="popup-actions">
+      <button type="submit" class="btn btn-primary">Ort anlegen</button>
+      <button type="button" class="btn btn-secondary" data-action="cancel">Abbrechen</button>
+    </div>`;
+  L.DomEvent.on(form, "keydown", L.DomEvent.stopPropagation);
+
+  addMode.popup = L.popup({ minWidth: 260, maxWidth: 300, closeOnClick: false, autoPanPaddingTopLeft: [isMobile() ? 16 : 380, 16] })
+    .setLatLng(event.latlng)
+    .setContent(form)
+    .openOn(map);
+  addMode.popup.on("remove", () => {
+    if (addMode?.popup) cancelAddPlace();
+  });
+  setTimeout(() => form.name.focus(), 50);
+
+  form.querySelector('[data-action="cancel"]').onclick = () => setTimeout(cancelAddPlace, 0);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = form.name.value.trim();
+    const errorEl = form.querySelector(".login-error");
+    if (!name) {
+      errorEl.textContent = "Bitte einen Namen eingeben.";
+      errorEl.hidden = false;
+      return;
+    }
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    const { data, error } = await cloud.client
+      .from("custom_places")
+      .insert({
+        name,
+        place_type: form.type.value,
+        lat: Math.round(lat * 1e6) / 1e6,
+        lon: Math.round(lng * 1e6) / 1e6,
+        address: form.address.value.trim(),
+      })
+      .select("id, created_by, name, place_type, lat, lon, address")
+      .single();
+    if (error) {
+      submit.disabled = false;
+      console.error("Ort nicht angelegt:", error);
+      errorEl.textContent = /relation|does not exist|schema cache/i.test(error.message)
+        ? "Eigene Orte gehen erst, wenn das Datenbank-Update ausgeführt wurde."
+        : "Der Ort konnte nicht angelegt werden.";
+      errorEl.hidden = false;
+      return;
+    }
+    const popup = addMode.popup;
+    addMode.popup = null;
+    cancelAddPlace();
+    popup.remove();
+    customPlaces.push(data);
+    const place = addCustomMarker(data);
+    updateView();
+    showSuccess(`„${name}“ wurde hinzugefügt – jetzt kannst du ihn bewerten.`);
+    setTimeout(() => place && focusPlace(place.key), 0);
+  };
+}
 
 // Supabase starten (nur wenn Zugangsdaten eingetragen sind und die Bibliothek geladen ist)
 if (SUPABASE_URL && SUPABASE_KEY && window.supabase) {
